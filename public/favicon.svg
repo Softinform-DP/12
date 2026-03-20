@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#2E7D32"/>
+  <!-- Wheat ear / grain symbol -->
+  <g transform="translate(256,256)" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Stem -->
+    <line x1="0" y1="140" x2="0" y2="-60"/>
+    <!-- Left grains -->
+    <ellipse cx="-28" cy="-20" rx="22" ry="40" transform="rotate(-15,-28,-20)" fill="#A5D6A7" stroke="#fff" stroke-width="6"/>
+    <ellipse cx="-24" cy="-80" rx="18" ry="34" transform="rotate(-12,-24,-80)" fill="#A5D6A7" stroke="#fff" stroke-width="6"/>
+    <ellipse cx="-16" cy="-130" rx="14" ry="28" transform="rotate(-8,-16,-130)" fill="#C8E6C9" stroke="#fff" stroke-width="6"/>
+    <!-- Right grains -->
+    <ellipse cx="28" cy="-20" rx="22" ry="40" transform="rotate(15,28,-20)" fill="#A5D6A7" stroke="#fff" stroke-width="6"/>
+    <ellipse cx="24" cy="-80" rx="18" ry="34" transform="rotate(12,24,-80)" fill="#A5D6A7" stroke="#fff" stroke-width="6"/>
+    <ellipse cx="16" cy="-130" rx="14" ry="28" transform="rotate(8,16,-130)" fill="#C8E6C9" stroke="#fff" stroke-width="6"/>
+    <!-- Top grain -->
+    <ellipse cx="0" cy="-170" rx="10" ry="22" fill="#C8E6C9" stroke="#fff" stroke-width="6"/>
+    <!-- Awns (whiskers at top) -->
+    <line x1="-8" y1="-188" x2="-20" y2="-220"/>
+    <line x1="0" y1="-192" x2="0" y2="-228"/>
+    <line x1="8" y1="-188" x2="20" y2="-220"/>
+  </g>
+</svg>

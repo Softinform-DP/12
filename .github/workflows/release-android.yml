@@ -1,0 +1,115 @@
+name: Release Android
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  NODE_VERSION: 22
+  JAVA_VERSION: 17
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  build-apk:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+
+      # Decode keystore from base64 secret
+      - name: Decode keystore
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/graincheck-release.keystore
+
+      # Build signed APK
+      - name: Build signed APK
+        working-directory: android
+        env:
+          GRAINCHECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GRAINCHECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GRAINCHECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graincheck-apk-${{ github.ref_name }}
+          path: android/app/build/outputs/apk/release/*.apk
+
+  build-aab:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+
+      - name: Decode keystore
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/graincheck-release.keystore
+
+      # Build signed AAB (for Google Play)
+      - name: Build signed AAB
+        working-directory: android
+        env:
+          GRAINCHECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GRAINCHECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GRAINCHECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graincheck-aab-${{ github.ref_name }}
+          path: android/app/build/outputs/bundle/release/*.aab
+
+  github-release:
+    needs: [build-apk, build-aab]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: graincheck-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

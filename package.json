@@ -1,0 +1,49 @@
+{
+  "name": "graincheck",
+  "private": true,
+  "version": "1.0.0",
+  "description": "GrainCheck - Grain cost calculator for Ukraine and Kazakhstan",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "vue-tsc --noEmit",
+    "test:e2e": "playwright test",
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "build:android": "vue-tsc -b && vite build && cap sync android",
+    "build:android:apk": "vue-tsc -b && vite build && cap sync android && cd android && ./gradlew assembleRelease",
+    "build:android:aab": "vue-tsc -b && vite build && cap sync android && cd android && ./gradlew bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/keyboard": "^8.0.0",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/splash-screen": "^8.0.0",
+    "@capacitor/status-bar": "^8.0.0",
+    "pinia": "^3.0.4",
+    "uuid": "^13.0.0",
+    "vue": "^3.5.30",
+    "vue-i18n": "^9.14.5",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0",
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^24.12.0",
+    "@types/uuid": "^10.0.0",
+    "@vitejs/plugin-vue": "^6.0.5",
+    "@vue/test-utils": "^2.4.6",
+    "@vue/tsconfig": "^0.9.0",
+    "happy-dom": "^20.8.4",
+    "sharp": "^0.34.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.0",
+    "vue-tsc": "^3.2.5"
+  }
+}

@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GrainCheck — Калькулятор та облік зерна на елеваторі</title>
+  <meta name="description" content="Професійний калькулятор залікової ваги, тарифів елеватора та аналітика зберігання. Формула Дюваля, тонно-відсотки, Форма 36. Для України та Казахстану.">
+  <meta name="keywords" content="зерно, калькулятор, елеватор, залікова вага, Дюваль, тонно-відсотки, облік зерна, форма 36, сушка, очистка">
+  <link rel="canonical" href="https://graincheck.app">
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="GrainCheck — Калькулятор та облік зерна">
+  <meta property="og:description" content="Знайте точно, скільки бере елеватор і скільки коштує ваше зерно. 100% офлайн.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://graincheck.app">
+  <meta property="og:locale" content="uk_UA">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="kk_KZ">
+
+  <style>
+    :root {
+      --green: #2d7a3a;
+      --green-light: #e8f5e9;
+      --green-dark: #1b5e25;
+      --gold: #c8a415;
+      --gold-light: #fdf6d8;
+      --bg: #fafafa;
+      --text: #1a1a1a;
+      --text-secondary: #555;
+      --card-bg: #fff;
+      --border: #e0e0e0;
+      --hero-bg: linear-gradient(135deg, #1b5e25 0%, #2d7a3a 50%, #3a9148 100%);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d0d0d;
+        --text: #e8e8e8;
+        --text-secondary: #aaa;
+        --card-bg: #1a1a1a;
+        --border: #333;
+        --green-light: #1a2e1c;
+        --gold-light: #2a2510;
+        --hero-bg: linear-gradient(135deg, #0f3313 0%, #1b5e25 50%, #2d7a3a 100%);
+      }
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Language switcher ── */
+    .top-bar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      background: rgba(27, 94, 37, 0.95);
+      backdrop-filter: blur(8px);
+      z-index: 100;
+      display: flex;
+      justify-content: flex-end;
+      padding: 8px 20px;
+      gap: 8px;
+    }
+    .top-bar a {
+      color: rgba(255,255,255,0.7);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 2px 10px;
+      border-radius: 4px;
+      transition: all 0.2s;
+    }
+    .top-bar a:hover, .top-bar a.active {
+      color: #fff;
+      background: rgba(255,255,255,0.15);
+    }
+
+    /* ── Hero ── */
+    .hero {
+      background: var(--hero-bg);
+      color: #fff;
+      text-align: center;
+      padding: 100px 20px 60px;
+    }
+    .hero-icon {
+      width: 80px;
+      height: 80px;
+      background: rgba(255,255,255,0.15);
+      border-radius: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: 42px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.5px;
+    }
+    .hero .tagline {
+      font-size: 20px;
+      opacity: 0.9;
+      max-width: 500px;
+      margin: 0 auto 32px;
+    }
+    .hero .hook {
+      font-size: 16px;
+      opacity: 0.8;
+      max-width: 460px;
+      margin: 0 auto 36px;
+      font-style: italic;
+    }
+    .store-buttons {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .store-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #fff;
+      text-decoration: none;
+      padding: 12px 24px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+    .store-btn:hover {
+      background: rgba(255,255,255,0.25);
+    }
+    .store-btn svg { width: 24px; height: 24px; fill: currentColor; }
+    .store-btn .store-label { font-size: 11px; opacity: 0.8; }
+    .store-btn .store-name { font-size: 16px; font-weight: 600; }
+
+    /* ── Features ── */
+    .features {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 60px 20px;
+    }
+    .features h2 {
+      text-align: center;
+      font-size: 28px;
+      margin-bottom: 40px;
+      color: var(--green);
+    }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
+    }
+    .feature-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+    }
+    .feature-card .fc-icon {
+      width: 48px;
+      height: 48px;
+      background: var(--green-light);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      margin-bottom: 16px;
+    }
+    .feature-card h3 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+    .feature-card p {
+      color: var(--text-secondary);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .feature-card ul {
+      color: var(--text-secondary);
+      font-size: 14px;
+      margin: 8px 0 0 18px;
+      line-height: 1.7;
+    }
+
+    /* ── Standards ── */
+    .standards {
+      background: var(--green-light);
+      padding: 48px 20px;
+      text-align: center;
+    }
+    .standards h2 {
+      font-size: 24px;
+      margin-bottom: 24px;
+      color: var(--green);
+    }
+    .standards-grid {
+      display: flex;
+      gap: 32px;
+      justify-content: center;
+      flex-wrap: wrap;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    .standard-item {
+      font-size: 16px;
+    }
+    .standard-item .flag { font-size: 28px; display: block; margin-bottom: 4px; }
+    .standard-item .code { font-weight: 600; }
+    .standard-item .desc { font-size: 13px; color: var(--text-secondary); }
+
+    /* ── Offline badge ── */
+    .offline-section {
+      text-align: center;
+      padding: 48px 20px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    .offline-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--gold-light);
+      border: 1px solid var(--gold);
+      border-radius: 12px;
+      padding: 16px 28px;
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .offline-section p {
+      color: var(--text-secondary);
+      font-size: 15px;
+    }
+
+    /* ── CTA ── */
+    .cta {
+      background: var(--hero-bg);
+      color: #fff;
+      text-align: center;
+      padding: 56px 20px;
+    }
+    .cta h2 { font-size: 28px; margin-bottom: 12px; }
+    .cta p { opacity: 0.85; margin-bottom: 28px; font-size: 16px; }
+
+    /* ── Footer ── */
+    footer {
+      text-align: center;
+      padding: 32px 20px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    footer a { color: var(--green); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    footer .footer-links { margin-bottom: 8px; }
+    footer .footer-links a { margin: 0 12px; }
+
+    /* ── i18n sections ── */
+    [data-lang] { display: none; }
+    [data-lang].active { display: revert; }
+
+    @media (max-width: 600px) {
+      .hero h1 { font-size: 32px; }
+      .hero .tagline { font-size: 17px; }
+      .features h2 { font-size: 24px; }
+      .store-btn { padding: 10px 18px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Top bar with lang switch -->
+<div class="top-bar">
+  <a href="#" onclick="setLang('uk');return false" class="active" data-lang-btn="uk">UA</a>
+  <a href="#" onclick="setLang('ru');return false" data-lang-btn="ru">RU</a>
+  <a href="#" onclick="setLang('kk');return false" data-lang-btn="kk">KZ</a>
+  <a href="#" onclick="setLang('en');return false" data-lang-btn="en">EN</a>
+</div>
+
+<!-- ═══ HERO ═══ -->
+<section class="hero">
+  <div class="hero-icon">&#127806;</div>
+  <h1>GrainCheck</h1>
+
+  <p class="tagline" data-lang="uk" data-key="tagline">Калькулятор та облік зерна на елеваторі</p>
+  <p class="tagline" data-lang="ru" data-key="tagline">Калькулятор и учёт зерна на элеваторе</p>
+  <p class="tagline" data-lang="kk" data-key="tagline">Элеватордағы астық калькуляторы және есебі</p>
+  <p class="tagline" data-lang="en" data-key="tagline">Grain Calculator & Ledger for Elevators</p>
+
+  <p class="hook" data-lang="uk" data-key="hook">Перестаньте гадати — знайте точно, скільки бере елеватор і скільки насправді коштує ваше зерно.</p>
+  <p class="hook" data-lang="ru" data-key="hook">Перестаньте гадать — знайте точно, сколько берёт элеватор и сколько стоит ваше зерно.</p>
+  <p class="hook" data-lang="kk" data-key="hook">Болжамдауды тоқтатыңыз — элеватордың нақты шығынын және астығыңыздың нақты құнын біліңіз.</p>
+  <p class="hook" data-lang="en" data-key="hook">Stop guessing — know exactly what the elevator charges and what your grain is really worth.</p>
+
+  <div class="store-buttons">
+    <a class="store-btn" href="#" id="google-play-link">
+      <svg viewBox="0 0 24 24"><path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.199l2.302 1.33c.576.334.576 1.17 0 1.504l-2.3 1.328-2.534-2.534 2.532-2.628zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/></svg>
+      <div>
+        <div class="store-label" data-lang="uk">Завантажити з</div>
+        <div class="store-label" data-lang="ru">Скачать в</div>
+        <div class="store-label" data-lang="kk">Жүктеп алу</div>
+        <div class="store-label" data-lang="en">Get it on</div>
+        <div class="store-name">Google Play</div>
+      </div>
+    </a>
+    <!-- <a class="store-btn" href="#" id="app-store-link">
+      <svg viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+      <div>
+        <div class="store-label" data-lang="uk">Завантажити з</div>
+        <div class="store-label" data-lang="ru">Скачать в</div>
+        <div class="store-label" data-lang="kk">Жүктеп алу</div>
+        <div class="store-label" data-lang="en">Download on</div>
+        <div class="store-name">App Store</div>
+      </div>
+    </a> -->
+  </div>
+</section>
+
+<!-- ═══ FEATURES ═══ -->
+<section class="features">
+  <h2 data-lang="uk">Можливості</h2>
+  <h2 data-lang="ru">Возможности</h2>
+  <h2 data-lang="kk">Мүмкіндіктер</h2>
+  <h2 data-lang="en">Features</h2>
+
+  <div class="feature-grid">
+    <!-- Calculator -->
+    <div class="feature-card">
+      <div class="fc-icon">&#9999;</div>
+      <h3 data-lang="uk">Калькулятор</h3>
+      <h3 data-lang="ru">Калькулятор</h3>
+      <h3 data-lang="kk">Калькулятор</h3>
+      <h3 data-lang="en">Calculator</h3>
+      <ul data-lang="uk">
+        <li>Залікова вага за формулою Дюваля</li>
+        <li>3 методи тонно-відсотків</li>
+        <li>3 порядки підробки</li>
+        <li>Зерно у відходах (0–2%)</li>
+        <li>Аналіз впливу послуг на ціну</li>
+        <li>Порівняння елеваторів</li>
+      </ul>
+      <ul data-lang="ru">
+        <li>Зачётный вес по формуле Дюваля</li>
+        <li>3 метода тонно-процентов</li>
+        <li>3 порядка подработки</li>
+        <li>Зерно в отходах (0–2%)</li>
+        <li>Анализ влияния услуг на цену</li>
+        <li>Сравнение элеваторов</li>
+      </ul>
+      <ul data-lang="kk">
+        <li>Дюваль бойынша есептік салмақ</li>
+        <li>Тонна-пайыздардың 3 әдісі</li>
+        <li>Өңдеудің 3 тәртібі</li>
+        <li>Қалдықтағы дән (0–2%)</li>
+        <li>Қызметтердің бағаға әсері</li>
+        <li>Элеваторларды салыстыру</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Credited weight via Duval formula</li>
+        <li>3 tonne-percent billing methods</li>
+        <li>3 processing orders</li>
+        <li>Grain-in-waste (0–2%)</li>
+        <li>Price impact analysis</li>
+        <li>Compare elevators side-by-side</li>
+      </ul>
+    </div>
+
+    <!-- Elevator profiles -->
+    <div class="feature-card">
+      <div class="fc-icon">&#127983;</div>
+      <h3 data-lang="uk">Профілі елеваторів</h3>
+      <h3 data-lang="ru">Профили элеваторов</h3>
+      <h3 data-lang="kk">Элеватор профильдері</h3>
+      <h3 data-lang="en">Elevator Profiles</h3>
+      <ul data-lang="uk">
+        <li>Тарифи кількох елеваторів</li>
+        <li>Індивідуальні тарифи по культурах</li>
+        <li>Історія зміни тарифів</li>
+        <li>Автооновлення з калькулятора</li>
+      </ul>
+      <ul data-lang="ru">
+        <li>Тарифы нескольких элеваторов</li>
+        <li>Индивидуальные тарифы по культурам</li>
+        <li>История изменения тарифов</li>
+        <li>Автообновление из калькулятора</li>
+      </ul>
+      <ul data-lang="kk">
+        <li>Бірнеше элеватор тарифтері</li>
+        <li>Дақылдар бойынша жеке тарифтер</li>
+        <li>Тарифтер тарихы</li>
+        <li>Калькулятордан автожаңарту</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Save rates for multiple elevators</li>
+        <li>Per-culture tariff overrides</li>
+        <li>Rate history tracking</li>
+        <li>Auto-sync from calculator</li>
+      </ul>
+    </div>
+
+    <!-- Ledger -->
+    <div class="feature-card">
+      <div class="fc-icon">&#128221;</div>
+      <h3 data-lang="uk">Облік зерна</h3>
+      <h3 data-lang="ru">Учёт зерна</h3>
+      <h3 data-lang="kk">Астық есебі</h3>
+      <h3 data-lang="en">Grain Ledger</h3>
+      <ul data-lang="uk">
+        <li>Надходження та видаток</li>
+        <li>Автоматична залікова вага</li>
+        <li>Середньозважена ціна або FIFO</li>
+        <li>Архів реєстрів</li>
+        <li>Експорт у Форму 36 (PDF)</li>
+      </ul>
+      <ul data-lang="ru">
+        <li>Приход и отгрузка</li>
+        <li>Автоматический зачётный вес</li>
+        <li>Средневзвешенная цена или FIFO</li>
+        <li>Архив реестров</li>
+        <li>Экспорт в Форму 36 (PDF)</li>
+      </ul>
+      <ul data-lang="kk">
+        <li>Кіріс және жөнелту</li>
+        <li>Автоматты есептік салмақ</li>
+        <li>Орташа өлшенген баға немесе FIFO</li>
+        <li>Тізімдер мұрағаты</li>
+        <li>Форма 36 экспорты (PDF)</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Track receipts & dispatches</li>
+        <li>Automatic credited weight</li>
+        <li>Weighted average or FIFO pricing</li>
+        <li>Archive registers</li>
+        <li>Export as Form 36 (PDF)</li>
+      </ul>
+    </div>
+
+    <!-- Analytics -->
+    <div class="feature-card">
+      <div class="fc-icon">&#128200;</div>
+      <h3 data-lang="uk">Аналітика зберігання</h3>
+      <h3 data-lang="ru">Аналитика хранения</h3>
+      <h3 data-lang="kk">Сақтау талдауы</h3>
+      <h3 data-lang="en">Storage Analytics</h3>
+      <ul data-lang="uk">
+        <li>Собівартість: закупка + послуги + зберігання</li>
+        <li>Прибуток/збиток по позиціях</li>
+        <li>Запас прибутковості в днях</li>
+        <li>Мінімальна ціна продажу</li>
+      </ul>
+      <ul data-lang="ru">
+        <li>Себестоимость: закупка + услуги + хранение</li>
+        <li>Прибыль/убыток по позициям</li>
+        <li>Запас прибыльности в днях</li>
+        <li>Минимальная цена продажи</li>
+      </ul>
+      <ul data-lang="kk">
+        <li>Өзіндік құн: сатып алу + қызметтер + сақтау</li>
+        <li>Позициялар бойынша пайда/залал</li>
+        <li>Пайдалылық қоры күндерде</li>
+        <li>Ең аз сату бағасы</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Cost-of-ownership: purchase + services + storage</li>
+        <li>Profit/loss per position</li>
+        <li>Days-of-profitability countdown</li>
+        <li>Minimum sale price after storage</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ STANDARDS ═══ -->
+<section class="standards">
+  <h2 data-lang="uk">Стандарти</h2>
+  <h2 data-lang="ru">Стандарты</h2>
+  <h2 data-lang="kk">Стандарттар</h2>
+  <h2 data-lang="en">Standards</h2>
+
+  <div class="standards-grid">
+    <div class="standard-item">
+      <span class="flag">&#127482;&#127462;</span>
+      <div class="code">ДСТУ 3768:2019</div>
+      <div class="desc" data-lang="uk">Наказ МінАП №661</div>
+      <div class="desc" data-lang="ru">Приказ МинАП №661</div>
+      <div class="desc" data-lang="kk">МинАП №661 бұйрығы</div>
+      <div class="desc" data-lang="en">MinAP Order №661</div>
+    </div>
+    <div class="standard-item">
+      <span class="flag">&#127472;&#127487;</span>
+      <div class="code">ГОСТ 9353-2016</div>
+      <div class="desc" data-lang="uk">Казахстан</div>
+      <div class="desc" data-lang="ru">Казахстан</div>
+      <div class="desc" data-lang="kk">Қазақстан</div>
+      <div class="desc" data-lang="en">Kazakhstan</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ OFFLINE ═══ -->
+<section class="offline-section">
+  <div class="offline-badge">
+    <span>&#128274;</span>
+    <span>100% Offline</span>
+  </div>
+  <p data-lang="uk">Всі розрахунки на вашому пристрої. Без реєстрації. Без збору даних. Без інтернету.</p>
+  <p data-lang="ru">Все расчёты на вашем устройстве. Без регистрации. Без сбора данных. Без интернета.</p>
+  <p data-lang="kk">Барлық есептеулер құрылғыңызда. Тіркелусіз. Деректерді жинамайды. Интернетсіз.</p>
+  <p data-lang="en">All calculations on your device. No account. No data collected. No internet required.</p>
+</section>
+
+<!-- ═══ CTA ═══ -->
+<section class="cta">
+  <h2 data-lang="uk">Створено професіоналами зернової галузі</h2>
+  <h2 data-lang="ru">Создано профессионалами зерновой отрасли</h2>
+  <h2 data-lang="kk">Астық саласының кәсіпқойлары жасаған</h2>
+  <h2 data-lang="en">Built by grain industry professionals</h2>
+
+  <p data-lang="uk">Пшениця, ячмінь, кукурудза, соя, соняшник, ріпак та будь-які власні культури</p>
+  <p data-lang="ru">Пшеница, ячмень, кукуруза, соя, подсолнечник, рапс и любые собственные культуры</p>
+  <p data-lang="kk">Бидай, арпа, жүгері, соя, күнбағыс, рапс және кез келген өз дақылдар</p>
+  <p data-lang="en">Wheat, barley, corn, soybeans, sunflower, rapeseed, and any custom culture</p>
+
+  <div class="store-buttons">
+    <a class="store-btn" href="#" id="google-play-link-2">
+      <svg viewBox="0 0 24 24" style="width:24px;height:24px;fill:currentColor"><path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.199l2.302 1.33c.576.334.576 1.17 0 1.504l-2.3 1.328-2.534-2.534 2.532-2.628zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/></svg>
+      <span>Google Play</span>
+    </a>
+  </div>
+</section>
+
+<!-- ═══ FOOTER ═══ -->
+<footer>
+  <div class="footer-links">
+    <a href="/privacy" data-lang="uk">Політика конфіденційності</a>
+    <a href="/privacy" data-lang="ru">Политика конфиденциальности</a>
+    <a href="/privacy" data-lang="kk">Құпиялылық саясаты</a>
+    <a href="/privacy" data-lang="en">Privacy Policy</a>
+    <a href="mailto:support@graincheck.app">support@graincheck.app</a>
+  </div>
+  <div>&copy; 2026 GrainCheck</div>
+</footer>
+
+<script>
+  var currentLang = 'uk';
+
+  function setLang(lang) {
+    currentLang = lang;
+    // Show/hide all data-lang elements
+    document.querySelectorAll('[data-lang]').forEach(function(el) {
+      el.classList.toggle('active', el.getAttribute('data-lang') === lang);
+    });
+    // Update nav buttons
+    document.querySelectorAll('[data-lang-btn]').forEach(function(btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-lang-btn') === lang);
+    });
+    // Set html lang
+    document.documentElement.lang = lang === 'uk' ? 'uk' : lang === 'kk' ? 'kk' : lang === 'ru' ? 'ru' : 'en';
+  }
+
+  // Auto-detect from browser language
+  (function() {
+    var bl = (navigator.language || '').toLowerCase();
+    if (bl.startsWith('uk')) setLang('uk');
+    else if (bl.startsWith('kk')) setLang('kk');
+    else if (bl.startsWith('ru')) setLang('ru');
+    else setLang('uk'); // Default to Ukrainian for target market
+  })();
+</script>
+
+</body>
+</html>

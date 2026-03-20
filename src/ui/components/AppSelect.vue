@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+
+const props = defineProps<{
+  modelValue: string;
+  label: string;
+  options: { value: string; label: string }[];
+}>();
+
+const emit = defineEmits<{
+  'update:modelValue': [value: string];
+  change: [];
+}>();
+
+const selectId = computed(() =>
+  'sel-' + props.label
+    .toLowerCase()
+    .replace(/[^a-zа-яёіїєґ0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '') || 'select'
+);
+
+function onChange(event: Event) {
+  emit('update:modelValue', (event.target as HTMLSelectElement).value);
+  emit('change');
+}
+</script>
+
+<template>
+  <div class="form-group">
+    <label :for="selectId" class="form-label">{{ label }}</label>
+    <select
+      :id="selectId"
+      :value="modelValue"
+      class="form-select"
+      @change="onChange"
+    >
+      <option
+        v-for="opt in options"
+        :key="opt.value"
+        :value="opt.value"
+      >
+        {{ opt.label }}
+      </option>
+    </select>
+  </div>
+</template>
+
+<style scoped>
+.form-group {
+  margin-bottom: 12px;
+}
+.form-label {
+  display: block;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+.form-select {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-input-bg);
+  color: var(--color-text);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M6 8L1 3h10z' fill='%23666'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 32px;
+}
+.form-select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+</style>

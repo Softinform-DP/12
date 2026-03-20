@@ -1,0 +1,41 @@
+/**
+ * Android release signing configuration.
+ *
+ * This file is applied in android/app/build.gradle after `npx cap add android`.
+ * Add the following block inside `android { }`:
+ *
+ *   apply from: '../../android-signing.gradle'
+ *
+ * --- Local builds ---
+ * Create android/app/graincheck-release.keystore and set environment variables:
+ *   GRAINCHECK_KEYSTORE_PASSWORD, GRAINCHECK_KEY_ALIAS, GRAINCHECK_KEY_PASSWORD
+ *
+ * --- CI builds ---
+ * GitHub Secrets (see BUILD.md for setup):
+ *   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+ */
+
+android {
+    signingConfigs {
+        release {
+            def ksFile = file("graincheck-release.keystore")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("GRAINCHECK_KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("GRAINCHECK_KEY_ALIAS") ?: "graincheck"
+                keyPassword System.getenv("GRAINCHECK_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            def ksFile = file("graincheck-release.keystore")
+            if (ksFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}

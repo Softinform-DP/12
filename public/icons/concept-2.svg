@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Concept 2: "Shield of Trust" — grain kernel inside a shield/badge shape -->
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#064e3b"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="gold2" x1="0.3" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg2)"/>
+
+  <!-- Abstract shield shape — rounded, modern -->
+  <path d="
+    M256 80
+    L380 132
+    C392 137 400 150 400 164
+    L400 280
+    C400 340 360 396 256 440
+    C152 396 112 340 112 280
+    L112 164
+    C112 150 120 137 132 132
+    Z
+  " fill="none" stroke="url(#gold2)" stroke-width="8" opacity="0.3"/>
+
+  <!-- Inner shield fill — subtle -->
+  <path d="
+    M256 104
+    L364 148
+    C372 152 378 162 378 172
+    L378 276
+    C378 326 344 374 256 412
+    C168 374 134 326 134 276
+    L134 172
+    C134 162 140 152 148 148
+    Z
+  " fill="url(#gold2)" opacity="0.12"/>
+
+  <!-- Three stylized grain kernels — bold, geometric -->
+  <g transform="translate(256, 246)">
+    <!-- Center kernel (largest) -->
+    <ellipse cx="0" cy="0" rx="36" ry="72" fill="url(#gold2)"/>
+    <!-- Left kernel -->
+    <ellipse cx="-64" cy="16" rx="28" ry="58" transform="rotate(12, -64, 16)" fill="url(#gold2)" opacity="0.8"/>
+    <!-- Right kernel -->
+    <ellipse cx="64" cy="16" rx="28" ry="58" transform="rotate(-12, 64, 16)" fill="url(#gold2)" opacity="0.8"/>
+  </g>
+
+  <!-- Subtle check at bottom -->
+  <polyline
+    points="222,320 248,350 298,290"
+    fill="none"
+    stroke="#fff"
+    stroke-width="12"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.85"
+  />
+</svg>

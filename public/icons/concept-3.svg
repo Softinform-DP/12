@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Concept 3: "Negative Space G" — letter G formed by grain/wheat negative space, ultra-modern -->
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a1a2e"/>
+      <stop offset="100%" stop-color="#16213e"/>
+    </linearGradient>
+    <linearGradient id="accent3" x1="0" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="gold3" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background — dark, premium -->
+  <rect width="512" height="512" rx="112" fill="url(#bg3)"/>
+
+  <!-- Abstract grain symbol — three overlapping seeds forming a dynamic upward shape -->
+  <g transform="translate(256, 240)">
+    <!-- Back seed — left -->
+    <path d="M-40 60 C-40 60 -80 -20 -50 -100 C-30 -150 0 -160 0 -160 C0 -160 -10 -80 -10 -20 C-10 30 -40 60 -40 60Z"
+      fill="url(#accent3)" opacity="0.5"/>
+
+    <!-- Back seed — right -->
+    <path d="M40 60 C40 60 80 -20 50 -100 C30 -150 0 -160 0 -160 C0 -160 10 -80 10 -20 C10 30 40 60 40 60Z"
+      fill="url(#accent3)" opacity="0.5"/>
+
+    <!-- Front seed — center, bold -->
+    <path d="M0 80 C0 80 -50 0 -35 -90 C-22 -155 0 -180 0 -180 C0 -180 22 -155 35 -90 C50 0 0 80 0 80Z"
+      fill="url(#gold3)"/>
+
+    <!-- Seed groove — subtle line -->
+    <line x1="0" y1="-160" x2="0" y2="60" stroke="#92400e" stroke-width="2.5" opacity="0.3" stroke-linecap="round"/>
+  </g>
+
+  <!-- Modern check circle — bottom right, glassmorphism style -->
+  <g transform="translate(356, 370)">
+    <circle cx="0" cy="0" r="42" fill="#fff" opacity="0.08"/>
+    <circle cx="0" cy="0" r="36" fill="#fff" opacity="0.12"/>
+    <polyline points="-16,2 -4,16 18,-10" fill="none" stroke="#34d399" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

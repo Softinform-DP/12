@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Concept 1: "Grain Seed + Check" — single bold seed shape with integrated checkmark -->
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#14532d"/>
+      <stop offset="100%" stop-color="#166534"/>
+    </linearGradient>
+    <linearGradient id="seed1" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg1)"/>
+
+  <!-- Single bold grain seed — teardrop shape -->
+  <path d="
+    M256 72
+    C210 72 140 160 140 272
+    C140 368 192 440 256 440
+    C320 440 372 368 372 272
+    C372 160 302 72 256 72Z
+  " fill="url(#seed1)"/>
+
+  <!-- Central groove line of the grain -->
+  <path d="
+    M256 110
+    C256 110 242 200 242 280
+    C242 340 248 400 256 420
+  " fill="none" stroke="#b45309" stroke-width="4" opacity="0.4" stroke-linecap="round"/>
+
+  <!-- Integrated checkmark — bold, white, overlapping bottom-right -->
+  <polyline
+    points="218,280 248,316 310,238"
+    fill="none"
+    stroke="#fff"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.95"
+  />
+</svg>
