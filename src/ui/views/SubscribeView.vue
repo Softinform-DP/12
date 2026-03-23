@@ -1,29 +1,22 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { paywall } from '../../services/Paywall';
+import { paywall, PRODUCT_IDS } from '../../services/Paywall';
 
 const { t } = useI18n();
 const router = useRouter();
 
-const packages = ref<{ monthly: any; yearly: any } | null>(null);
 const selectedPlan = ref<'monthly' | 'yearly'>('yearly');
 const purchasing = ref(false);
 const error = ref('');
-
-onMounted(async () => {
-  packages.value = await paywall.getPackages();
-});
 
 async function subscribe() {
   purchasing.value = true;
   error.value = '';
   try {
-    const pkg = packages.value
-      ? (selectedPlan.value === 'yearly' ? packages.value.yearly : packages.value.monthly)
-      : null;
-    const ok = await paywall.purchase(pkg);
+    const productId = selectedPlan.value === 'yearly' ? PRODUCT_IDS.yearly : PRODUCT_IDS.monthly;
+    const ok = await paywall.purchase(productId);
     if (ok) {
       router.back();
     } else {

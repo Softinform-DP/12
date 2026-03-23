@@ -2,14 +2,16 @@ import { ref, computed, type ComputedRef } from 'vue';
 import { container } from './Container';
 
 /**
- * Paywall service — manages freemium access via RevenueCat.
+ * Paywall service — manages freemium access via native Google Play Billing / StoreKit.
  *
  * Free tier: calculator (1 elevator, 10 history), culture prices (1 elevator)
  * Pro tier: unlimited elevators, full history, ledger, export, analytics
  *
- * Subscriptions:
+ * Subscriptions (configured in Google Play Console / App Store Connect):
  * - graincheck_pro_monthly ($1/mo)
  * - graincheck_pro_yearly ($10/yr)
+ *
+ * Entitlement: any active subscription = Pro access.
  */
 
 const SETTINGS_KEY = 'subscription';
@@ -32,14 +34,13 @@ interface SubscriptionState {
 
 const TRIAL_DURATION_DAYS = 30;
 
-/** Check if RevenueCat SDK is available (native platform only) */
-async function getRevenueCat() {
+/** Get native purchases plugin (only on native platforms) */
+async function getNativePurchases() {
   try {
-    // Only attempt on native platforms
     const { Capacitor } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) return null;
-    const mod = await import('@revenuecat/purchases-capacitor');
-    return mod.Purchases;
+    const mod = await import('@capgo/native-purchases');
+    return mod.NativePurchases;
   } catch {
     return null;
   }
@@ -49,7 +50,6 @@ class PaywallService {
   private _tier = ref<SubscriptionTier>('free');
   private _trialStartedAt = ref<string | null>(null);
   private _loaded = false;
-  private _rcInitialized = false;
 
   /** Has full access (pro subscription or active trial) */
   readonly isPro: ComputedRef<boolean> = computed(() =>
@@ -69,26 +69,10 @@ class PaywallService {
 
   get tier() { return this._tier; }
 
-  /** Initialize RevenueCat SDK */
-  private async initRevenueCat(): Promise<void> {
-    if (this._rcInitialized) return;
-    const RC = await getRevenueCat();
-    if (!RC) return;
-    try {
-      await RC.configure({
-        apiKey: '__REVENUECAT_API_KEY__', // Replace with actual key from RevenueCat dashboard
-      });
-      this._rcInitialized = true;
-    } catch {
-      // Not on native platform or SDK unavailable
-    }
-  }
-
   async load(): Promise<void> {
     if (this._loaded) return;
 
-    // Try to sync with RevenueCat first
-    await this.initRevenueCat();
+    // Try to sync with native store first
     const synced = await this.syncWithStore();
     if (synced) {
       this._loaded = true;
@@ -121,7 +105,6 @@ class PaywallService {
             await this.save();
           }
         } else if (state.tier === 'pro') {
-          // For pro, always verify with store if possible
           if (state.expiresAt && new Date(state.expiresAt) < new Date()) {
             this._tier.value = 'free';
             await this.save();
@@ -142,24 +125,23 @@ class PaywallService {
     this._loaded = true;
   }
 
-  /** Sync subscription status with RevenueCat */
+  /** Sync subscription status with native store */
   private async syncWithStore(): Promise<boolean> {
-    const RC = await getRevenueCat();
-    if (!RC || !this._rcInitialized) return false;
+    const plugin = await getNativePurchases();
+    if (!plugin) return false;
     try {
-      const { customerInfo } = await RC.getCustomerInfo();
-      const entitlement = customerInfo.entitlements.active['pro'];
-      if (entitlement) {
+      const { activeSubscriptions } = await plugin.getActiveSubscriptions();
+      if (activeSubscriptions && activeSubscriptions.length > 0) {
+        const sub = activeSubscriptions[0];
         this._tier.value = 'pro';
         await container.storage.set(SETTINGS_KEY, JSON.stringify({
           tier: 'pro',
-          expiresAt: entitlement.expirationDate,
-          purchaseToken: entitlement.productIdentifier,
+          expiresAt: sub.expiryDate || null,
+          purchaseToken: sub.productId || null,
           trialStartedAt: this._trialStartedAt.value,
         } satisfies SubscriptionState));
         return true;
       }
-      // No active entitlement — check local trial state
       return false;
     } catch {
       return false;
@@ -205,43 +187,39 @@ class PaywallService {
   }
 
   /**
-   * Get available subscription packages from RevenueCat.
+   * Get available subscription products from the store.
    * Returns null if not on native platform.
    */
-  async getPackages(): Promise<{ monthly: any; yearly: any } | null> {
-    const RC = await getRevenueCat();
-    if (!RC || !this._rcInitialized) return null;
+  async getProducts(): Promise<any[] | null> {
+    const plugin = await getNativePurchases();
+    if (!plugin) return null;
     try {
-      const { offerings } = await RC.getOfferings();
-      const current = offerings.current;
-      if (!current) return null;
-      return {
-        monthly: current.monthly,
-        yearly: current.annual,
-      };
+      const { products } = await plugin.getProducts({
+        productIds: [PRODUCT_IDS.monthly, PRODUCT_IDS.yearly],
+      });
+      return products || null;
     } catch {
       return null;
     }
   }
 
   /**
-   * Purchase a subscription package.
+   * Purchase a subscription by product ID.
    */
-  async purchase(packageToPurchase: any): Promise<boolean> {
-    const RC = await getRevenueCat();
-    if (!RC || !this._rcInitialized) {
+  async purchase(productId: string): Promise<boolean> {
+    const plugin = await getNativePurchases();
+    if (!plugin) {
       // Fallback for dev/web: stub purchase
       return this.stubPurchase();
     }
     try {
-      const { customerInfo } = await RC.purchasePackage({ aPackage: packageToPurchase });
-      const entitlement = customerInfo.entitlements.active['pro'];
-      if (entitlement) {
+      const result = await plugin.purchaseProduct({ productId });
+      if (result && result.transactionId) {
         this._tier.value = 'pro';
         await container.storage.set(SETTINGS_KEY, JSON.stringify({
           tier: 'pro',
-          expiresAt: entitlement.expirationDate,
-          purchaseToken: entitlement.productIdentifier,
+          expiresAt: null,
+          purchaseToken: result.transactionId,
           trialStartedAt: this._trialStartedAt.value,
         } satisfies SubscriptionState));
         return true;
@@ -256,8 +234,8 @@ class PaywallService {
    * Restore purchases — REQUIRED by Apple App Store.
    */
   async restore(): Promise<boolean> {
-    const RC = await getRevenueCat();
-    if (!RC || !this._rcInitialized) {
+    const plugin = await getNativePurchases();
+    if (!plugin) {
       // Fallback: check local storage
       const raw = await container.storage.get(SETTINGS_KEY);
       if (raw) {
@@ -272,14 +250,14 @@ class PaywallService {
       return false;
     }
     try {
-      const { customerInfo } = await RC.restorePurchases();
-      const entitlement = customerInfo.entitlements.active['pro'];
-      if (entitlement) {
+      const { activeSubscriptions } = await plugin.restorePurchases();
+      if (activeSubscriptions && activeSubscriptions.length > 0) {
+        const sub = activeSubscriptions[0];
         this._tier.value = 'pro';
         await container.storage.set(SETTINGS_KEY, JSON.stringify({
           tier: 'pro',
-          expiresAt: entitlement.expirationDate,
-          purchaseToken: entitlement.productIdentifier,
+          expiresAt: sub.expiryDate || null,
+          purchaseToken: sub.productId || null,
           trialStartedAt: this._trialStartedAt.value,
         } satisfies SubscriptionState));
         return true;

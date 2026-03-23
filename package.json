@@ -25,7 +25,7 @@
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/splash-screen": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
-    "@revenuecat/purchases-capacitor": "^12.3.0",
+    "@capgo/native-purchases": "^8.2.5",
     "pinia": "^3.0.4",
     "uuid": "^13.0.0",
     "vue": "^3.5.30",
