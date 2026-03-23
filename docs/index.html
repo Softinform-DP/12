@@ -77,16 +77,14 @@
     }
 
     /* ── i18n ── */
-    [data-lang] { display: none; }
-    [data-lang].active { display: revert; }
+    [data-lang]:not(.active) { display: none !important; }
+    [data-country]:not(.country-visible) { display: none !important; }
 
     /* ── Animations ── */
     @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
     @keyframes fadeUp { from { opacity:0; transform:translateY(30px); } to { opacity:1; transform:translateY(0); } }
     @keyframes scaleIn { from { opacity:0; transform:scale(0.92); } to { opacity:1; transform:scale(1); } }
     @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
-    @keyframes grain1 { 0%,100% { transform: translate(0,0) rotate(0deg); } 50% { transform: translate(8px,-6px) rotate(5deg); } }
-    @keyframes grain2 { 0%,100% { transform: translate(0,0) rotate(0deg); } 50% { transform: translate(-6px,8px) rotate(-5deg); } }
 
     .reveal { opacity: 0; transform: translateY(30px); transition: opacity 0.7s ease, transform 0.7s ease; }
     .reveal.visible { opacity: 1; transform: translateY(0); }
@@ -94,22 +92,27 @@
     .reveal-delay-2 { transition-delay: 0.2s; }
     .reveal-delay-3 { transition-delay: 0.3s; }
 
-    /* ── Language bar ── */
-    .lang-bar {
+    /* ── Top bar ── */
+    .top-bar {
       position: fixed; top: 0; left: 0; right: 0; z-index: 100;
       background: rgba(5, 46, 10, 0.85); backdrop-filter: blur(20px) saturate(180%);
       -webkit-backdrop-filter: blur(20px) saturate(180%);
-      display: flex; justify-content: flex-end; padding: 10px 28px; gap: 4px;
+      display: flex; justify-content: flex-end; align-items: center;
+      padding: 8px 28px; gap: 16px;
       border-bottom: 1px solid rgba(255,255,255,0.08);
     }
-    .lang-bar a {
+    .top-bar-group { display: flex; gap: 4px; align-items: center; }
+    .top-bar-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.15); }
+    .top-bar a {
       color: rgba(255,255,255,0.55); text-decoration: none;
       font-size: 12px; font-weight: 700; padding: 5px 12px;
       border-radius: 8px; transition: all 0.2s; letter-spacing: 0.8px;
+      cursor: pointer;
     }
-    .lang-bar a:hover, .lang-bar a.active {
+    .top-bar a:hover, .top-bar a.active {
       color: #fff; background: rgba(255,255,255,0.15);
     }
+    .top-bar .flag-btn { font-size: 16px; padding: 4px 10px; letter-spacing: 0; }
 
     /* ── HERO ── */
     .hero {
@@ -130,12 +133,22 @@
       background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.02'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
       pointer-events: none;
     }
-    /* Floating wheat icons */
-    .hero-grain { position: absolute; font-size: 48px; opacity: 0.08; pointer-events: none; }
-    .hero-grain:nth-child(1) { top: 15%; left: 8%; animation: grain1 8s ease-in-out infinite; }
-    .hero-grain:nth-child(2) { top: 60%; right: 10%; animation: grain2 10s ease-in-out infinite; font-size: 56px; }
-    .hero-grain:nth-child(3) { bottom: 20%; left: 15%; animation: grain1 12s ease-in-out infinite 2s; font-size: 40px; }
-    .hero-grain:nth-child(4) { top: 25%; right: 20%; animation: grain2 9s ease-in-out infinite 1s; font-size: 36px; }
+    /* Lightbox */
+    .lightbox-overlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      cursor: zoom-out; opacity: 0; pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    .lightbox-overlay.open { opacity: 1; pointer-events: auto; }
+    .lightbox-overlay img {
+      max-height: 90vh; max-width: 90vw; border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      transform: scale(0.9); transition: transform 0.3s ease;
+    }
+    .lightbox-overlay.open img { transform: scale(1); }
+    .phone-screen { cursor: zoom-in; }
 
     .hero-inner {
       max-width: 1200px; margin: 0 auto; position: relative; z-index: 2;
@@ -143,7 +156,7 @@
     }
     .hero-content { text-align: left; }
     .hero-logo {
-      width: 80px; height: 80px; border-radius: 20px;
+      width: 110px; height: 110px; border-radius: 26px;
       box-shadow: 0 8px 32px rgba(0,0,0,0.3), 0 0 0 1px rgba(255,255,255,0.1);
       margin-bottom: 28px; animation: scaleIn 0.6s ease-out;
     }
@@ -174,7 +187,7 @@
       animation: fadeUp 0.8s ease-out 0.3s both;
     }
     .hero-phone {
-      width: 200px; flex-shrink: 0;
+      width: 240px; flex-shrink: 0;
       background: #000; border-radius: 28px;
       padding: 8px; box-shadow: var(--shadow-2xl), 0 0 0 1px rgba(255,255,255,0.08);
       transition: transform 0.4s ease;
@@ -236,6 +249,7 @@
     }
     .pain-icon.red { background: #fef2f2; color: var(--red); }
     .pain-icon.amber { background: #fffbeb; color: var(--amber); }
+    .pain-icon svg { width: 24px; height: 24px; stroke: currentColor; }
     @media (prefers-color-scheme: dark) {
       .pain-icon.red { background: #1c1111; }
       .pain-icon.amber { background: #1c1a0f; }
@@ -271,7 +285,7 @@
     }
     .phone-wrap { text-align: center; }
     .phone-frame {
-      width: 240px; flex-shrink: 0;
+      width: 270px; flex-shrink: 0;
       background: #111; border-radius: 32px;
       padding: 10px; box-shadow: var(--shadow-xl);
       transition: transform 0.4s ease, box-shadow 0.4s ease;
@@ -445,7 +459,7 @@
       .hero .hook { margin-left: auto; margin-right: auto; }
       .store-buttons { justify-content: center; }
       .hero-phones { order: -1; }
-      .hero-phone { width: 160px; }
+      .hero-phone { width: 190px; }
       .feature-grid { grid-template-columns: repeat(2, 1fr); }
       .steps { grid-template-columns: repeat(2, 1fr); }
       .trust-grid { grid-template-columns: repeat(2, 1fr); }
@@ -460,8 +474,8 @@
       .feature-grid { grid-template-columns: 1fr; }
       .steps { grid-template-columns: 1fr; }
       .trust-grid { grid-template-columns: 1fr; }
-      .phone-frame { width: 200px; }
-      .hero-phone { width: 140px; border-radius: 22px; padding: 6px; }
+      .phone-frame { width: 220px; }
+      .hero-phone { width: 160px; border-radius: 22px; padding: 6px; }
       .hero-phone-screen { border-radius: 16px; }
       .pain-grid { grid-template-columns: 1fr; }
       .cta-stats { gap: 24px; }
@@ -471,21 +485,18 @@
 </head>
 <body>
 
-<!-- Language bar -->
-<div class="lang-bar">
-  <a href="#" onclick="setLang('uk');return false" class="active" data-lang-btn="uk">UA</a>
-  <a href="#" onclick="setLang('ru');return false" data-lang-btn="ru">RU</a>
-  <a href="#" onclick="setLang('kk');return false" data-lang-btn="kk">KZ</a>
-  <a href="#" onclick="setLang('en');return false" data-lang-btn="en">EN</a>
+<!-- Country + Language bar -->
+<div class="top-bar">
+  <div class="top-bar-group">
+    <a class="flag-btn active" data-country-btn="ua" onclick="setCountry('ua');return false">🇺🇦</a>
+    <a class="flag-btn" data-country-btn="kz" onclick="setCountry('kz');return false">🇰🇿</a>
+  </div>
+  <div class="top-bar-sep"></div>
+  <div class="top-bar-group" id="lang-buttons"></div>
 </div>
 
 <!-- ═══════════ HERO ═══════════ -->
 <section class="hero">
-  <div class="hero-grain">🌾</div>
-  <div class="hero-grain">🌾</div>
-  <div class="hero-grain">🌾</div>
-  <div class="hero-grain">🌾</div>
-
   <div class="hero-inner">
     <div class="hero-content">
       <div class="hero-badge">
@@ -509,7 +520,7 @@
       <p class="hook" data-lang="en">Know exactly what the elevator charges and what your grain is truly worth. Instant calculation, no internet needed.</p>
 
       <div class="store-buttons">
-        <a class="store-btn" href="#" id="gp-link-1">
+        <a class="store-btn" href="javascript:void(0)" id="gp-link-1">
           <svg viewBox="0 0 24 24"><path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.199l2.302 1.33c.576.334.576 1.17 0 1.504l-2.3 1.328-2.534-2.534 2.532-2.628zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/></svg>
           <div class="store-meta">
             <div class="store-label" data-lang="uk">Завантажити з</div>
@@ -530,7 +541,7 @@
       </div>
       <div class="hero-phone">
         <div class="hero-phone-screen">
-          <img src="/screens/ledger.png" alt="Ledger">
+          <img src="/screens/results.png" alt="Results">
         </div>
       </div>
     </div>
@@ -552,7 +563,9 @@
 
     <div class="pain-grid">
       <div class="pain-card reveal">
-        <div class="pain-icon red">?</div>
+        <div class="pain-icon red">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
         <h3 data-lang="uk">Непрозорі тарифи</h3>
         <h3 data-lang="ru">Непрозрачные тарифы</h3>
         <h3 data-lang="kk">Мөлдір емес тарифтер</h3>
@@ -563,7 +576,9 @@
         <p data-lang="en">Drying, cleaning, reception, storage, dispatch — every service eats into your price. Without a calculator, you don't know the real cost.</p>
       </div>
       <div class="pain-card reveal reveal-delay-1">
-        <div class="pain-icon amber">%</div>
+        <div class="pain-icon amber">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+        </div>
         <h3 data-lang="uk">Складні формули</h3>
         <h3 data-lang="ru">Сложные формулы</h3>
         <h3 data-lang="kk">Күрделі формулалар</h3>
@@ -574,7 +589,9 @@
         <p data-lang="en">Duval formula, three tonne-percent methods, different processing orders — manual calculations are slow and error-prone.</p>
       </div>
       <div class="pain-card reveal reveal-delay-2">
-        <div class="pain-icon red">0</div>
+        <div class="pain-icon red">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        </div>
         <h3 data-lang="uk">Облік в блокноті</h3>
         <h3 data-lang="ru">Учёт в блокноте</h3>
         <h3 data-lang="kk">Дәптерде есеп</h3>
@@ -813,18 +830,16 @@
     <h2 class="section-title" data-lang="en">Compliant with your country's regulations</h2>
 
     <div class="standards-grid" style="margin-top:48px">
-      <div class="standard-card reveal">
+      <div class="standard-card reveal" data-country="ua">
         <div class="flag">🇺🇦</div>
         <div class="code">ДСТУ 3768:2019</div>
         <div class="desc" data-lang="uk">Наказ МінАП №661</div>
         <div class="desc" data-lang="ru">Приказ МинАП №661</div>
-        <div class="desc" data-lang="kk">МинАП №661 бұйрығы</div>
         <div class="desc" data-lang="en">MinAP Order №661</div>
       </div>
-      <div class="standard-card reveal reveal-delay-1">
+      <div class="standard-card reveal reveal-delay-1" data-country="kz">
         <div class="flag">🇰🇿</div>
         <div class="code">ГОСТ 9353-2016</div>
-        <div class="desc" data-lang="uk">Казахстан</div>
         <div class="desc" data-lang="ru">Казахстан</div>
         <div class="desc" data-lang="kk">Қазақстан</div>
         <div class="desc" data-lang="en">Kazakhstan</div>
@@ -909,7 +924,7 @@
     <p class="cta-subtitle" data-lang="en">Wheat, barley, corn, soybeans, sunflower, rapeseed, and any custom culture</p>
 
     <div class="store-buttons">
-      <a class="store-btn" href="#" id="gp-link-2">
+      <a class="store-btn" href="javascript:void(0)" id="gp-link-2">
         <svg viewBox="0 0 24 24"><path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.199l2.302 1.33c.576.334.576 1.17 0 1.504l-2.3 1.328-2.534-2.534 2.532-2.628zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/></svg>
         <div class="store-meta">
           <div class="store-label" data-lang="uk">Завантажити з</div>
@@ -969,17 +984,64 @@
 <!-- ═══════════ FOOTER ═══════════ -->
 <footer>
   <div class="footer-links">
-    <a href="/privacy" data-lang="uk">Політика конфіденційності</a>
-    <a href="/privacy" data-lang="ru">Политика конфиденциальности</a>
-    <a href="/privacy" data-lang="kk">Құпиялылық саясаты</a>
-    <a href="/privacy" data-lang="en">Privacy Policy</a>
+    <a href="/privacy.html" data-lang="uk">Політика конфіденційності</a>
+    <a href="/privacy.html" data-lang="ru">Политика конфиденциальности</a>
+    <a href="/privacy.html" data-lang="kk">Құпиялылық саясаты</a>
+    <a href="/privacy.html" data-lang="en">Privacy Policy</a>
     <a href="mailto:support@graincheck.app">support@graincheck.app</a>
   </div>
   <div>&copy; 2026 GrainCheck. SoftInform.</div>
 </footer>
 
+<!-- Lightbox -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightbox-img" src="" alt="">
+</div>
+
 <script>
+  // ── Country & Language system ──
+  var countryLangs = {
+    ua: [
+      { code: 'uk', label: 'UA' },
+      { code: 'ru', label: 'RU' },
+      { code: 'en', label: 'EN' }
+    ],
+    kz: [
+      { code: 'kk', label: 'KZ' },
+      { code: 'ru', label: 'RU' },
+      { code: 'en', label: 'EN' }
+    ]
+  };
+  var currentCountry = 'ua';
   var currentLang = 'uk';
+
+  function setCountry(country) {
+    currentCountry = country;
+    // Update country buttons
+    document.querySelectorAll('[data-country-btn]').forEach(function(btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-country-btn') === country);
+    });
+    // Show/hide country-specific content
+    document.querySelectorAll('[data-country]').forEach(function(el) {
+      el.classList.toggle('country-visible', el.getAttribute('data-country') === country);
+    });
+    // Rebuild language buttons
+    var container = document.getElementById('lang-buttons');
+    container.innerHTML = '';
+    var langs = countryLangs[country];
+    langs.forEach(function(l) {
+      var a = document.createElement('a');
+      a.textContent = l.label;
+      a.setAttribute('data-lang-btn', l.code);
+      a.onclick = function() { setLang(l.code); return false; };
+      container.appendChild(a);
+    });
+    // Set default language for this country
+    var defaultLang = langs[0].code;
+    // Keep current lang if available in new country
+    var available = langs.some(function(l) { return l.code === currentLang; });
+    setLang(available ? currentLang : defaultLang);
+  }
 
   function setLang(lang) {
     currentLang = lang;
@@ -992,16 +1054,35 @@
     document.documentElement.lang = lang;
   }
 
-  // Auto-detect language
+  // Auto-detect country & language
   (function() {
     var bl = (navigator.language || '').toLowerCase();
-    if (bl.startsWith('uk')) setLang('uk');
-    else if (bl.startsWith('kk')) setLang('kk');
-    else if (bl.startsWith('ru')) setLang('ru');
-    else setLang('uk');
+    if (bl.startsWith('kk')) {
+      setCountry('kz');
+    } else {
+      setCountry('ua');
+      if (bl.startsWith('ru')) setLang('ru');
+      else if (bl.startsWith('en')) setLang('en');
+    }
   })();
 
-  // Reveal on scroll
+  // ── Lightbox ──
+  function openLightbox(src) {
+    var lb = document.getElementById('lightbox');
+    document.getElementById('lightbox-img').src = src;
+    lb.classList.add('open');
+  }
+  function closeLightbox() {
+    document.getElementById('lightbox').classList.remove('open');
+  }
+  document.querySelectorAll('.phone-screen img').forEach(function(img) {
+    img.addEventListener('click', function() { openLightbox(this.src); });
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeLightbox();
+  });
+
+  // ── Reveal on scroll ──
   (function() {
     var els = document.querySelectorAll('.reveal');
     var observer = new IntersectionObserver(function(entries) {
