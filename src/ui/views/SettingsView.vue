@@ -183,7 +183,7 @@ async function restorePurchases() {
       <button
         v-if="!paywall.isPro.value"
         class="btn btn-primary btn-block"
-        @click="paywall.purchase()"
+        @click="router.push('/subscribe')"
       >
         {{ t('settings.upgradePro') }}
       </button>

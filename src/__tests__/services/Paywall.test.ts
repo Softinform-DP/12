@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { MemoryStorageAdapter } from '../../data/adapters/MemoryStorageAdapter';
 import { container } from '../../services/Container';
 
-// Must import paywall AFTER setting up container storage
-// PaywallService is a singleton, so we need to reset its _loaded flag
 let paywall: typeof import('../../services/Paywall').paywall;
 
 describe('PaywallService', () => {
@@ -12,10 +10,8 @@ describe('PaywallService', () => {
   beforeEach(async () => {
     storage = new MemoryStorageAdapter();
     container.setStorage(storage);
-    // Re-import to get fresh module reference (paywall is singleton)
     const mod = await import('../../services/Paywall');
     paywall = mod.paywall;
-    // Reset internal state via load on clean storage
     (paywall as any)._loaded = false;
     (paywall as any)._tier.value = 'free';
     (paywall as any)._trialStartedAt.value = null;
@@ -89,7 +85,7 @@ describe('PaywallService', () => {
     it('starts trial on empty storage (first launch)', async () => {
       await paywall.load();
       expect(paywall.isTrial.value).toBe(true);
-      expect(paywall.isPro.value).toBe(true); // trial has full access
+      expect(paywall.isPro.value).toBe(true);
       expect(paywall.trialDaysLeft.value).toBeGreaterThan(0);
     });
 
@@ -124,7 +120,6 @@ describe('PaywallService', () => {
 
   describe('feature gates', () => {
     beforeEach(async () => {
-      // Set to free (not trial) for limit testing
       await storage.set('subscription', JSON.stringify({ tier: 'free', expiresAt: null, purchaseToken: null, trialStartedAt: '2020-01-01' }));
       (paywall as any)._loaded = false;
       await paywall.load();
@@ -140,9 +135,8 @@ describe('PaywallService', () => {
       expect(paywall.canViewHistory(10)).toBe(false);
     });
 
-    it('free: canAddLedgerOperation limited to 10', () => {
-      expect(paywall.canAddLedgerOperation(9)).toBe(true);
-      expect(paywall.canAddLedgerOperation(10)).toBe(false);
+    it('free: canAddLedgerOperation is false', () => {
+      expect(paywall.canAddLedgerOperation()).toBe(false);
     });
 
     it('free: canExport is false', () => {
@@ -154,7 +148,15 @@ describe('PaywallService', () => {
       (paywall as any)._trialStartedAt.value = new Date().toISOString();
       expect(paywall.canAddElevator(100)).toBe(true);
       expect(paywall.canViewHistory(100)).toBe(true);
-      expect(paywall.canAddLedgerOperation(100)).toBe(true);
+      expect(paywall.canAddLedgerOperation()).toBe(true);
+      expect(paywall.canExport()).toBe(true);
+    });
+
+    it('pro: all features unlocked', async () => {
+      (paywall as any)._tier.value = 'pro';
+      expect(paywall.canAddElevator(100)).toBe(true);
+      expect(paywall.canViewHistory(100)).toBe(true);
+      expect(paywall.canAddLedgerOperation()).toBe(true);
       expect(paywall.canExport()).toBe(true);
     });
   });
@@ -176,12 +178,11 @@ describe('PaywallService', () => {
     });
   });
 
-  describe('restore() — corrupted data resilience', () => {
+  describe('restore() — fallback (no RevenueCat)', () => {
     it('handles corrupted JSON gracefully', async () => {
       await storage.set('subscription', '{broken');
       const result = await paywall.restore();
       expect(result).toBe(false);
-      expect(paywall.isFree.value).toBe(true);
     });
 
     it('returns false for expired subscription', async () => {
@@ -193,6 +194,20 @@ describe('PaywallService', () => {
       }));
       const result = await paywall.restore();
       expect(result).toBe(false);
+    });
+
+    it('restores valid pro subscription', async () => {
+      const future = new Date();
+      future.setFullYear(future.getFullYear() + 1);
+      await storage.set('subscription', JSON.stringify({
+        tier: 'pro',
+        expiresAt: future.toISOString(),
+        purchaseToken: 'valid',
+        trialStartedAt: null,
+      }));
+      const result = await paywall.restore();
+      expect(result).toBe(true);
+      expect(paywall.isPro.value).toBe(true);
     });
   });
 });

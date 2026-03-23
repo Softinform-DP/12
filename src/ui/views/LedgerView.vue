@@ -199,7 +199,7 @@ const formCanSubmit = computed(() =>
 
 async function submitForm() {
   if (!formCanSubmit.value || !formCredited.value) return;
-  if (!paywall.canAddLedgerOperation(ledger.operations.length)) {
+  if (!paywall.canAddLedgerOperation()) {
     toast.show(t('settings.ledgerLimit'), 'info');
     return;
   }

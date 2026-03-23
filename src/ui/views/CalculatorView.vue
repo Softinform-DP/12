@@ -558,7 +558,7 @@ async function doReceiveGrain(note?: string) {
     }
 
     // Check ledger limit
-    if (!paywall.canAddLedgerOperation(ledger.operations.length)) {
+    if (!paywall.canAddLedgerOperation()) {
       toast.show(t('settings.ledgerLimit'), 'info');
       return;
     }

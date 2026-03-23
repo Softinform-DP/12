@@ -58,6 +58,11 @@ const routes = [
         name: 'settings',
         component: () => import('./ui/views/SettingsView.vue'),
       },
+      {
+        path: 'subscribe',
+        name: 'subscribe',
+        component: () => import('./ui/views/SubscribeView.vue'),
+      },
     ],
   },
 ];
