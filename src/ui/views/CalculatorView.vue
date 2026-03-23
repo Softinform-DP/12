@@ -583,7 +583,7 @@ async function doReceiveGrain(note?: string) {
     });
     toast.show(t(op ? 'ledger.received' : 'common.error'), op ? 'success' : 'error');
   } catch (e) {
-    console.error('[LEDGER] error:', e);
+    if (import.meta.env.DEV) console.error('[LEDGER] error:', e);
     toast.show(t('common.error'), 'error');
   }
 }
