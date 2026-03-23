@@ -42,6 +42,7 @@ const editPriceValue = ref<number | null>(null);
 
 // Price history expand
 const expandedHistoryId = ref<string | null>(null);
+const showAddForm = ref(false);
 
 
 function todayStr(): string {
@@ -73,9 +74,8 @@ async function addCulture() {
     newBaseHumidity.value = null;
     newBaseMixin.value = null;
     newDate.value = todayStr();
+    showAddForm.value = false;
     toast.show(t('common.saved'), 'success');
-    await nextTick();
-    newNameRef.value?.focus();
   } else {
     toast.show(t('common.error'), 'error');
   }
@@ -158,7 +158,10 @@ function toggleHistory(id: string) {
     </div>
 
     <!-- Add new culture -->
-    <SectionCard :title="t('cultures.addNew')">
+    <button v-if="!showAddForm" class="btn btn-primary btn-add" @click="showAddForm = true; nextTick(() => newNameRef?.focus())">
+      + {{ t('cultures.addNew') }}
+    </button>
+    <SectionCard v-else :title="t('cultures.addNew')">
       <div class="form-group">
         <label class="form-label">{{ t('elevators.cultureName') }}</label>
         <input
@@ -221,13 +224,18 @@ function toggleHistory(id: string) {
           />
         </div>
       </div>
-      <button
-        class="btn btn-primary"
-        :disabled="!newName.trim() || newPrice === null"
-        @click="addCulture"
-      >
-        + {{ t('cultures.add') }}
-      </button>
+      <div class="add-form-buttons">
+        <button
+          class="btn btn-primary"
+          :disabled="!newName.trim() || newPrice === null"
+          @click="addCulture"
+        >
+          {{ t('cultures.add') }}
+        </button>
+        <button class="btn btn-secondary" @click="showAddForm = false">
+          {{ t('common.cancel') }}
+        </button>
+      </div>
     </SectionCard>
 
     <div v-if="store.cultures.length > 0" class="search-bar">
@@ -335,10 +343,13 @@ function toggleHistory(id: string) {
             {{ t('cultures.priceHistory') }}
           </button>
           <button
-            class="btn btn-sm btn-danger"
+            class="btn-delete-icon"
             @click="deleteCulture(culture)"
+            :title="t('common.delete')"
           >
-            {{ t('common.delete') }}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
+            </svg>
           </button>
         </div>
 
@@ -361,11 +372,11 @@ function toggleHistory(id: string) {
 
 <style scoped>
 .cultures-view {
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 .header {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 .header h2 {
   margin: 0;
@@ -440,7 +451,10 @@ function toggleHistory(id: string) {
   transform: rotate(20deg);
 }
 .form-group {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+.form-group:last-child {
+  margin-bottom: 0;
 }
 .form-label {
   display: block;
@@ -648,8 +662,33 @@ function toggleHistory(id: string) {
   background: var(--color-secondary-bg);
   color: var(--color-text);
 }
-.btn-danger {
-  background: var(--color-error);
-  color: white;
+.btn-add {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.add-form-buttons {
+  display: flex;
+  gap: 8px;
+}
+.add-form-buttons .btn {
+  flex: 1;
+}
+.btn-delete-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  margin-left: auto;
+}
+.btn-delete-icon:active {
+  color: var(--color-error);
+  background: var(--color-error-bg, rgba(211, 47, 47, 0.1));
 }
 </style>

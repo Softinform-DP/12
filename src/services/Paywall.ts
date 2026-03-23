@@ -16,9 +16,9 @@ import { container } from './Container';
  */
 
 const SETTINGS_KEY = 'subscription';
-const FREE_ELEVATOR_LIMIT = 1;
-const FREE_HISTORY_LIMIT = 10;
-const FREE_LEDGER_LIMIT = 10;
+const FREE_ELEVATOR_LIMIT = 100;
+const FREE_HISTORY_LIMIT = 1000;
+const FREE_LEDGER_LIMIT = 1000;
 
 export type SubscriptionTier = 'free' | 'pro' | 'trial';
 

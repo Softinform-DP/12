@@ -1,7 +1,7 @@
 export default {
   app: {
     name: 'GrainCheck',
-    tagline: 'Калькулятор вартості',
+    tagline: 'Калькулятор та облік зерна',
   },
   nav: {
     calculator: 'Калькулятор',
@@ -25,7 +25,7 @@ export default {
     colBase: 'Базис',
     inputWeight: 'Фізична вага, кг',
     inputWeightTonnes: 'Фізична вага, т',
-    storageTime: 'Термін зберігання, діб',
+    storageTime: 'Зберігання, діб',
     processingOrder: 'Порядок підробки',
     processingOrders: {
       independent: 'Сушка і очистка незалежно',
@@ -86,7 +86,7 @@ export default {
     culture: 'Культура',
     manualInput: 'Ручне введення',
     currentGrainPrice: 'Поточна ціна',
-    serviceImpact: 'Вплив послуг на ціну',
+    serviceImpact: 'Вплив послуг на ціну реалізації',
     selectedServicesCost: 'Вартість обраних послуг',
     adjustedGrainPrice: 'Ціна після послуг',
     pricePerPhysical: 'Ціна за фізичну вагу',
@@ -140,6 +140,7 @@ export default {
     noCultures: 'Культури не задані',
     selectCulture: 'Оберіть культуру',
     autoUpdateRates: 'Оновлювати тарифи з калькулятора',
+    autoUpdatePrices: 'Оновлювати ціни з калькулятора',
     singleTariff: 'Єдині тарифи для всіх культур',
     defaultCulture: 'Культура за замовчуванням',
     culturePrices: 'Ціни на культури',
@@ -235,7 +236,7 @@ export default {
   },
   onboarding: {
     slide1Title: 'GrainCheck',
-    slide1Text: 'Калькулятор вартості для фермерів',
+    slide1Text: 'Калькулятор та облік зерна на елеваторі',
     slide2Title: 'Профілі елеваторів',
     slide2Text: 'Зберігайте базисні показники та тарифи кожного елеватора',
     slide3Title: 'Історія розрахунків',

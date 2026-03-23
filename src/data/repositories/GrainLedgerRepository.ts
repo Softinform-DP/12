@@ -67,20 +67,44 @@ export class GrainLedgerRepository {
     await this.storage.set(COLLECTION_KEY, JSON.stringify([]));
   }
 
-  /** Get set of archived balance keys (elevatorId::cultureName) */
-  async getArchivedKeys(): Promise<Set<string>> {
+  /** Get archived balance keys with cutoff dates (key → sorted array of archivedAt ISO dates) */
+  async getArchivedKeys(): Promise<Map<string, string[]>> {
     const raw = await this.storage.get(ARCHIVE_KEY);
-    if (!raw) return new Set();
+    if (!raw) return new Map();
     try {
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return new Set();
-      return new Set(parsed.filter((k: unknown) => typeof k === 'string'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const map = new Map<string, string[]>();
+        for (const [key, val] of Object.entries(parsed)) {
+          // v3 format: { key: [date1, date2, ...] }
+          if (Array.isArray(val)) {
+            const dates = (val as string[]).filter(v => typeof v === 'string').sort();
+            if (dates.length > 0) map.set(key, dates);
+          }
+          // v2 format: { key: date } — migrate to array
+          else if (typeof val === 'string') {
+            map.set(key, [val]);
+          }
+        }
+        return map;
+      }
+      // v1 format: string[] — migrate with a very old cutoff date
+      if (Array.isArray(parsed)) {
+        const map = new Map<string, string[]>();
+        for (const k of parsed) {
+          if (typeof k === 'string') map.set(k, ['2000-01-01T00:00:00.000Z']);
+        }
+        return map;
+      }
+      return new Map();
     } catch {
-      return new Set();
+      return new Map();
     }
   }
 
-  async setArchivedKeys(keys: Set<string>): Promise<void> {
-    await this.storage.set(ARCHIVE_KEY, JSON.stringify([...keys]));
+  async setArchivedKeys(keys: Map<string, string[]>): Promise<void> {
+    const obj: Record<string, string[]> = {};
+    for (const [key, dates] of keys) obj[key] = dates;
+    await this.storage.set(ARCHIVE_KEY, JSON.stringify(obj));
   }
 }

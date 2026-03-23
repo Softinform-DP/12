@@ -169,6 +169,9 @@ export interface Culture {
 /** Snapshot of elevator rates at a point in time */
 export interface ElevatorRatesSnapshot {
   rates: ElevatorRates;
+  logisticsRate?: number;
+  additionalCosts?: number;
+  cultureRates?: Record<string, Partial<ElevatorRates>>;
   changedAt: string;
 }
 
@@ -186,6 +189,10 @@ export interface ElevatorProfile {
   ratesHistory?: ElevatorRatesSnapshot[];
   /** Per-culture prices at this elevator (cultureId → price per tonne) */
   culturePrices?: Record<string, number>;
+  /** Per-culture price history at this elevator (cultureId → price entries) */
+  culturePriceHistory?: Record<string, CulturePriceEntry[]>;
+  /** Per-culture base quality indicators (cultureId → { baseHumidity, baseMixin }) */
+  cultureBaseIndicators?: Record<string, { baseHumidity: number; baseMixin: number }>;
   /** Per-culture rate overrides (cultureId → partial rates) */
   cultureRates?: Record<string, Partial<ElevatorRates>>;
   /** Use same tariffs for all cultures (default true) */
@@ -196,8 +203,12 @@ export interface ElevatorProfile {
   logisticsRate?: number;
   /** Additional costs (flat amount) */
   additionalCosts?: number;
+  /** Culture IDs excluded from this elevator */
+  excludedCultureIds?: string[];
   /** Auto-save rate changes from calculator back to this elevator */
   autoUpdateRates?: boolean;
+  /** Auto-save price changes from calculator back to this elevator */
+  autoUpdatePrices?: boolean;
   createdAt: string;
   updatedAt: string;
 }

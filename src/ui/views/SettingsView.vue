@@ -219,12 +219,12 @@ async function restorePurchases() {
 
 <style scoped>
 .settings-view {
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 h2 {
   font-size: 20px;
-  margin: 0 0 16px 0;
+  margin: 0 0 10px 0;
 }
 .about-block {
   display: flex;

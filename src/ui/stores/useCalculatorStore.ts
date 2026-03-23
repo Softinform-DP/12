@@ -234,7 +234,7 @@ export const useCalculatorStore = defineStore('calculator', () => {
     }
   }
 
-  async function saveToHistory(): Promise<boolean> {
+  async function saveToHistory(note?: string): Promise<boolean> {
     if (!result.value) return false;
 
     try {
@@ -244,6 +244,7 @@ export const useCalculatorStore = defineStore('calculator', () => {
         elevatorName: selectedElevatorName.value || '-',
         input,
         result: result.value,
+        note,
       });
       eventBus.emit(AppEvents.CALCULATION_SAVED, { input, result: result.value });
       return true;

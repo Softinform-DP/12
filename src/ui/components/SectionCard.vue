@@ -94,18 +94,18 @@ function toggle() {
 .section-card {
   background: var(--color-card-bg);
   border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 16px;
+  padding: 12px;
+  margin-bottom: 10px;
   box-shadow: var(--shadow-card);
 }
 .section-card--collapsed {
   padding-bottom: 12px;
 }
 .section-title {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text);
-  margin: 0 0 12px 0;
+  margin: 0 0 8px 0;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -119,7 +119,10 @@ function toggle() {
   margin-bottom: 0;
 }
 .section-card:not(.section-card--collapsed) .section-title--collapsible {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+.section-body > :last-child {
+  margin-bottom: 0 !important;
 }
 .collapse-chevron {
   font-size: 10px;

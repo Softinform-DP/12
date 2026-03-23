@@ -120,18 +120,9 @@ async function complete() {
           class="slide"
         >
           <div class="slide-icon">
-            <!-- Slide 1: grain/wheat CSS icon -->
+            <!-- Slide 1: app logo -->
             <template v-if="slide.icon === 'grain'">
-              <div class="icon-grain">
-                <div class="grain-stem"></div>
-                <div class="grain-left grain-kernel"></div>
-                <div class="grain-right grain-kernel"></div>
-                <div class="grain-left2 grain-kernel"></div>
-                <div class="grain-right2 grain-kernel"></div>
-                <div class="grain-left3 grain-kernel"></div>
-                <div class="grain-right3 grain-kernel"></div>
-                <div class="grain-top grain-kernel"></div>
-              </div>
+              <img src="/icons/icon-192.png" alt="GrainCheck" class="icon-logo">
             </template>
 
             <!-- Slide 2: elevator/building icon -->
@@ -345,39 +336,13 @@ async function complete() {
 
 /* ── CSS Icons ── */
 
-/* Grain / Wheat */
-.icon-grain {
-  position: relative;
-  width: 64px;
-  height: 72px;
+/* App logo on slide 1 */
+.icon-logo {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
 }
-
-.grain-stem {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 4px;
-  height: 56px;
-  background: rgba(255, 255, 255, 0.9);
-  border-radius: 2px;
-}
-
-.grain-kernel {
-  position: absolute;
-  width: 18px;
-  height: 10px;
-  background: rgba(255, 255, 255, 0.9);
-  border-radius: 50%;
-}
-
-.grain-left  { left: 8px;  top: 36px; transform: rotate(-35deg); }
-.grain-right { right: 8px; top: 36px; transform: rotate(35deg); }
-.grain-left2  { left: 5px;  top: 22px; transform: rotate(-30deg); }
-.grain-right2 { right: 5px; top: 22px; transform: rotate(30deg); }
-.grain-left3  { left: 8px;  top: 10px; transform: rotate(-20deg); }
-.grain-right3 { right: 8px; top: 10px; transform: rotate(20deg); }
-.grain-top { left: 50%; top: 2px; transform: translateX(-50%) rotate(0deg); }
 
 /* Elevator / Building */
 .icon-elevator {

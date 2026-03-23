@@ -23,10 +23,10 @@ defineProps<{
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 44px;
-  padding: 8px 0;
+  min-height: 32px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--color-divider);
-  gap: 12px;
+  gap: 8px;
 }
 .result-row:last-child {
   border-bottom: none;
@@ -48,8 +48,8 @@ defineProps<{
 }
 .result-row--highlight {
   background: var(--color-highlight-bg);
-  margin: 0 -16px;
-  padding: 10px 16px;
+  margin: 0 -12px;
+  padding: 6px 12px;
   border-radius: 8px;
 }
 .result-row--highlight .result-label {

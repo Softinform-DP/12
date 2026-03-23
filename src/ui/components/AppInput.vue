@@ -62,18 +62,36 @@ function clampFormat(raw: string): string {
   return (negative ? '-' : '') + intPart + (dotIdx >= 0 ? '.' + decPart : '');
 }
 
+const focused = ref(false);
+
+function formatWithThousands(val: number): string {
+  const str = String(val);
+  const dotIdx = str.indexOf('.');
+  const intPart = dotIdx >= 0 ? str.slice(0, dotIdx) : str;
+  const decPart = dotIdx >= 0 ? str.slice(dotIdx) : '';
+  const negative = intPart.startsWith('-');
+  const digits = negative ? intPart.slice(1) : intPart;
+  const formatted = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return (negative ? '-' : '') + formatted + decPart;
+}
+
 const inputValue = computed({
-  get: () => props.modelValue === null ? '' : String(props.modelValue),
+  get: () => {
+    if (props.modelValue === null) return '';
+    if (focused.value) return String(props.modelValue);
+    return formatWithThousands(props.modelValue);
+  },
   set: (val: string) => {
-    if (val === '') {
+    // Strip thousand separators
+    const clean = val.replace(/\s/g, '');
+    if (clean === '') {
       emit('update:modelValue', null);
     } else {
-      const clamped = clampFormat(val);
+      const clamped = clampFormat(clean);
       const normalized = clamped.replace(',', '.');
       const num = parseFloat(normalized);
       emit('update:modelValue', isNaN(num) ? null : num);
-      // If input was clamped, update the DOM element directly
-      if (clamped !== val && inputRef.value) {
+      if (clamped !== clean && inputRef.value) {
         inputRef.value.value = clamped;
       }
     }
@@ -124,7 +142,7 @@ defineExpose({ focus: () => inputRef.value?.focus() });
       <input
         ref="inputRef"
         :id="inputId"
-        :type="type"
+        type="text"
         :value="inputValue"
         :min="min"
         :max="max"
@@ -136,8 +154,11 @@ defineExpose({ focus: () => inputRef.value?.focus() });
         :aria-invalid="hasError || undefined"
         :aria-required="required || undefined"
         class="form-input"
+        :class="{ 'form-input--has-suffix': !!suffix }"
         :inputmode="decDigits === 0 ? 'numeric' : 'decimal'"
         @input="inputValue = ($event.target as HTMLInputElement).value"
+        @focus="focused = true"
+        @blur="focused = false"
         @keydown.enter.prevent="onEnter"
       />
       <span v-if="suffix" class="input-suffix">{{ suffix }}</span>
@@ -147,7 +168,11 @@ defineExpose({ focus: () => inputRef.value?.focus() });
 
 <style scoped>
 .form-group {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.form-group:last-child {
+  margin-bottom: 0;
 }
 .form-label {
   display: block;
@@ -155,39 +180,41 @@ defineExpose({ focus: () => inputRef.value?.focus() });
   color: var(--color-text-secondary);
   margin-bottom: 4px;
 }
-.required .form-label::after {
-  content: ' *';
-  color: var(--color-error);
-}
 .input-wrapper {
-  position: relative;
   display: flex;
   align-items: center;
-}
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 16px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-input-bg);
-  color: var(--color-text);
-  outline: none;
   transition: border-color 0.2s;
-  -webkit-appearance: none;
 }
-.form-input:focus {
+.input-wrapper:focus-within {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-primary-alpha);
 }
-.has-error .form-input {
+.has-error .input-wrapper {
   border-color: var(--color-error);
 }
+.form-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  font-size: 16px;
+  text-align: right;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  outline: none;
+  -webkit-appearance: none;
+}
+.form-input--has-suffix {
+  padding-right: 4px;
+}
 .input-suffix {
-  position: absolute;
-  right: 12px;
+  flex-shrink: 0;
+  padding-right: 10px;
   color: var(--color-text-secondary);
-  font-size: 14px;
-  pointer-events: none;
+  font-size: 12px;
+  white-space: nowrap;
 }
 </style>

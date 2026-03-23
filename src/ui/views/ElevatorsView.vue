@@ -101,7 +101,7 @@ async function deleteElevator(elevator: ElevatorProfile) {
       :actions-width="140"
     >
       <SectionCard>
-        <div class="elevator-card" @click="useElevator(elevator)">
+        <div class="elevator-card" @click="router.push(`/elevators/${elevator.id}`)">
           <div class="elevator-top">
             <div>
               <div class="elevator-name">{{ elevator.name }}</div>
@@ -133,14 +133,14 @@ async function deleteElevator(elevator: ElevatorProfile) {
 
 <style scoped>
 .elevators-view {
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 .header h2 {
   margin: 0;

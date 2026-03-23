@@ -54,7 +54,8 @@ onMounted(async () => {
     const culture = cultureStore.cultures.find(c => c.name === persisted.cultureName);
     if (culture) {
       const price = getCulturePrice(culture);
-      calc.selectCulture(culture.name, price, culture.baseHumidity, culture.baseMixin);
+      const bi0 = getCultureBaseIndicators(culture);
+      calc.selectCulture(culture.name, price, bi0.baseHumidity, bi0.baseMixin);
       if (persisted.elevatorId) {
         const elevator = elevatorStore.elevators.find(e => e.id === persisted.elevatorId);
         if (elevator) applyCultureRatesForElevator(elevator, culture.id);
@@ -64,6 +65,20 @@ onMounted(async () => {
 });
 
 const hasElevator = computed(() => !!calc.selectedElevatorId);
+
+function getCultureBaseIndicators(culture: { id: string; baseHumidity: number; baseMixin: number }): { baseHumidity: number; baseMixin: number } {
+  if (calc.selectedElevatorId) {
+    const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
+    if (elevator?.cultureBaseIndicators?.[culture.id]) {
+      const bi = elevator.cultureBaseIndicators[culture.id];
+      return {
+        baseHumidity: bi.baseHumidity || culture.baseHumidity,
+        baseMixin: bi.baseMixin || culture.baseMixin,
+      };
+    }
+  }
+  return { baseHumidity: culture.baseHumidity, baseMixin: culture.baseMixin };
+}
 const showPriceEditor = ref(false);
 let priceBeforeEdit = 0;
 
@@ -80,16 +95,25 @@ function togglePriceEditor() {
 async function closePriceEditor() {
   showPriceEditor.value = false;
   const price = calc.grainPrice;
-  if (price > 0 && price !== priceBeforeEdit && settings.autoUpdateCulturePrices && !calc.selectedElevatorId) {
-    const culture = cultureStore.cultures.find(c => c.name === calc.selectedCultureName);
-    if (culture) {
-      await cultureStore.addPrice(culture.id, price);
+  if (price <= 0 || price === priceBeforeEdit) return;
+  const culture = cultureStore.cultures.find(c => c.name === calc.selectedCultureName);
+  if (!culture) return;
+
+  if (calc.selectedElevatorId) {
+    // Update elevator culture price if autoUpdatePrices is on
+    const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
+    if (elevator?.autoUpdatePrices) {
+      const cp = { ...(elevator.culturePrices ?? {}), [culture.id]: price };
+      await elevatorStore.update(elevator.id, { culturePrices: cp });
     }
+  } else if (settings.autoUpdateCulturePrices) {
+    // Update global culture price
+    await cultureStore.addPrice(culture.id, price);
   }
 }
 
 const elevatorOptions = computed(() => [
-  { value: '', label: t('calc.manualInput') },
+  { value: '', label: t('history.elevator') },
   ...elevatorStore.elevators.map(e => ({ value: e.id, label: e.name })),
 ]);
 
@@ -112,7 +136,8 @@ function onElevatorChange(id: string) {
       const defaultCulture = cultureStore.cultures.find(c => c.id === elevator.defaultCultureId);
       if (defaultCulture) {
         const price = getCulturePrice(defaultCulture);
-        calc.selectCulture(defaultCulture.name, price, defaultCulture.baseHumidity, defaultCulture.baseMixin);
+        const bi1 = getCultureBaseIndicators(defaultCulture);
+        calc.selectCulture(defaultCulture.name, price, bi1.baseHumidity, bi1.baseMixin);
         applyCultureRatesForElevator(elevator, defaultCulture.id);
         return;
       }
@@ -130,7 +155,8 @@ function refreshCulturePrice() {
   const culture = cultureStore.cultures.find(c => c.name === calc.selectedCultureName);
   if (culture) {
     const price = getCulturePrice(culture);
-    calc.selectCulture(culture.name, price, culture.baseHumidity, culture.baseMixin);
+    const bi2 = getCultureBaseIndicators(culture);
+    calc.selectCulture(culture.name, price, bi2.baseHumidity, bi2.baseMixin);
     // Apply culture-specific rates if available
     if (calc.selectedElevatorId) {
       const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
@@ -164,13 +190,18 @@ const priceTypeShortLabel = computed(() =>
     : t('calc.priceTypeShort.credited')
 );
 
-const cultureOptions = computed(() => [
-  { value: '', label: t('elevators.selectCulture') },
-  ...cultureStore.cultures.map(c => {
-    const price = getCulturePrice(c);
-    return { value: c.id, label: `${c.name} — ${nf.formatMoney(price)} (${priceTypeShortLabel.value.toLowerCase()})` };
-  }),
-]);
+const cultureOptions = computed(() => {
+  const elevator = calc.selectedElevatorId ? elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId) : null;
+  const excluded = new Set(elevator?.excludedCultureIds ?? []);
+  const cultures = excluded.size > 0 ? cultureStore.cultures.filter(c => !excluded.has(c.id)) : cultureStore.cultures;
+  return [
+    { value: '', label: t('calc.culture') },
+    ...cultures.map(c => {
+      const price = getCulturePrice(c);
+      return { value: c.id, label: `${c.name} — ${nf.formatMoney(price)} (${priceTypeShortLabel.value.toLowerCase()})` };
+    }),
+  ];
+});
 
 function onCultureChange(id: string) {
   if (!id) {
@@ -181,7 +212,8 @@ function onCultureChange(id: string) {
   const culture = cultureStore.cultures.find(c => c.id === id);
   if (culture) {
     const price = getCulturePrice(culture);
-    calc.selectCulture(culture.name, price, culture.baseHumidity, culture.baseMixin);
+    const bi3 = getCultureBaseIndicators(culture);
+    calc.selectCulture(culture.name, price, bi3.baseHumidity, bi3.baseMixin);
     // Apply culture-specific rates if elevator selected
     if (calc.selectedElevatorId) {
       const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
@@ -272,6 +304,35 @@ function fmtMoney(value: number): string {
 function fmtMoneyPerTonne(value: number): string {
   if (value === null || value === undefined) return '-';
   return nf.formatMoney(value) + '/т';
+}
+
+// Rate cells
+const editingRate = ref<string | null>(null);
+const rateCells = computed(() => [
+  { key: 'loadingRate', label: t('calc.loadingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => calc.loadingRate, set: (v: number | null) => { calc.loadingRate = v ?? 0; } },
+  { key: 'dryingRate', label: t('calc.dryingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonnePercent'), model: () => calc.dryingRate, set: (v: number | null) => { calc.dryingRate = v ?? 0; } },
+  { key: 'cleaningRate', label: t('calc.cleaningRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonnePercent'), model: () => calc.cleaningRate, set: (v: number | null) => { calc.cleaningRate = v ?? 0; } },
+  { key: 'storageRate', label: t('calc.storageRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonneDay'), model: () => calc.storageRate, set: (v: number | null) => { calc.storageRate = v ?? 0; } },
+  { key: 'unloadingRate', label: t('calc.unloadingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => calc.unloadingRate, set: (v: number | null) => { calc.unloadingRate = v ?? 0; } },
+  { key: 'logisticsRate', label: t('calc.logisticsRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => calc.logisticsRate, set: (v: number | null) => { calc.logisticsRate = v ?? 0; } },
+  { key: 'additionalCosts', label: t('calc.additionalCosts'), unit: nf.currencySymbol.value, model: () => calc.additionalCosts, set: (v: number | null) => { calc.additionalCosts = v ?? 0; } },
+]);
+
+function toggleRateEdit(key: string) {
+  if (editingRate.value === key) {
+    editingRate.value = null;
+    return;
+  }
+  editingRate.value = key;
+  nextTick(() => {
+    nextTick(() => {
+      const el = document.querySelector(`.rate-cell-input[data-key="${key}"]`) as HTMLInputElement | null;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    });
+  });
 }
 
 // Breakdown bottom sheet
@@ -442,14 +503,41 @@ function printPdf() {
   );
 }
 
-async function save() {
+// ─── Note prompt for save/receive ───────────────────────
+const showNoteSheet = ref(false);
+const noteText = ref('');
+let _noteAction: 'save' | 'receive' = 'save';
+
+function promptSave() {
+  _noteAction = 'save';
+  noteText.value = '';
+  showNoteSheet.value = true;
+}
+
+function promptReceive() {
+  _noteAction = 'receive';
+  noteText.value = '';
+  showNoteSheet.value = true;
+}
+
+async function confirmNoteAction() {
+  showNoteSheet.value = false;
+  const note = noteText.value.trim() || undefined;
+  if (_noteAction === 'save') {
+    await doSave(note);
+  } else {
+    await doReceiveGrain(note);
+  }
+}
+
+async function doSave(note?: string) {
   try {
     const count = await container.historyRepository.count();
     if (!paywall.canViewHistory(count)) {
       toast.show(t('settings.historyLimit'), 'info');
       return;
     }
-    const ok = await calc.saveToHistory();
+    const ok = await calc.saveToHistory(note);
     toast.show(t(ok ? 'common.saved' : 'common.error'), ok ? 'success' : 'error');
   } catch {
     toast.show(t('common.error'), 'error');
@@ -460,16 +548,14 @@ const canReceive = computed(() =>
   !!calc.result && !!calc.selectedElevatorId && !!calc.selectedCultureName
 );
 
-async function receiveGrain() {
+async function doReceiveGrain(note?: string) {
   if (!calc.result || !calc.selectedElevatorId) return;
   try {
-    // Save to history first
-    const count = await container.historyRepository.count();
-    if (!paywall.canViewHistory(count)) {
-      toast.show(t('settings.historyLimit'), 'info');
-      return;
+    // Save to history (don't block ledger if history limit reached)
+    const histCount = await container.historyRepository.count();
+    if (paywall.canViewHistory(histCount)) {
+      await calc.saveToHistory(note);
     }
-    await calc.saveToHistory();
 
     // Check ledger limit
     if (!paywall.canAddLedgerOperation(ledger.operations.length)) {
@@ -493,9 +579,11 @@ async function receiveGrain() {
       priceType: calc.grainPriceType,
       totalValue: calc.grainPrice > 0 ? Math.round(r.creditedWeight * calc.grainPrice * 100) / 100 : undefined,
       serviceCostPerTonne: r.costPerCreditedTonne > 0 ? r.costPerCreditedTonne : undefined,
+      note,
     });
     toast.show(t(op ? 'ledger.received' : 'common.error'), op ? 'success' : 'error');
-  } catch {
+  } catch (e) {
+    console.error('[LEDGER] error:', e);
     toast.show(t('common.error'), 'error');
   }
 }
@@ -552,6 +640,7 @@ async function shareResult() {
           :modelValue="calc.selectedElevatorId ?? ''"
           :label="t('history.elevator')"
           :options="elevatorOptions"
+          :hideLabel="true"
           @update:modelValue="onElevatorChange"
         />
         <button
@@ -572,6 +661,7 @@ async function shareResult() {
             :modelValue="calc.selectedCultureName ? cultureStore.cultures.find(c => c.name === calc.selectedCultureName)?.id ?? '' : ''"
             :label="t('calc.culture')"
             :options="cultureOptions"
+            :hideLabel="true"
             @update:modelValue="onCultureChange"
           />
           <button
@@ -635,19 +725,14 @@ async function shareResult() {
 
     <!-- Input parameters — table layout for quality, grid for weight -->
     <SectionCard class="section-inputs" :title="t('calc.inputParams')">
-      <!-- Quality table: row labels + Факт / Базис columns -->
       <div class="quality-table">
-        <div class="quality-table-header">
-          <span class="quality-table-label"></span>
-          <span class="quality-table-col">{{ t('calc.colFact') }}</span>
-          <span class="quality-table-col">{{ t('calc.colBase') }}</span>
-        </div>
         <div class="quality-table-row">
           <span class="quality-table-label">{{ t('calc.humidity') }}</span>
           <div class="quality-table-cell">
             <AppInput
               v-model="calc.inputHumidity"
               :label="''"
+              :placeholder="t('calc.colFact')"
               :min="0" :max="100" :required="true"
               :intDigits="2" :decDigits="2"
               suffix="%"
@@ -659,6 +744,7 @@ async function shareResult() {
               v-else
               v-model="calc.baseHumidity"
               :label="''"
+              :placeholder="t('calc.colBase')"
               :min="0" :max="100" :required="true"
               :intDigits="2" :decDigits="2"
               suffix="%"
@@ -671,6 +757,7 @@ async function shareResult() {
             <AppInput
               v-model="calc.inputMixin"
               :label="''"
+              :placeholder="t('calc.colFact')"
               :min="0" :max="100" :required="true"
               :intDigits="2" :decDigits="2"
               suffix="%"
@@ -682,6 +769,7 @@ async function shareResult() {
               v-else
               v-model="calc.baseMixin"
               :label="''"
+              :placeholder="t('calc.colBase')"
               :min="0" :max="100" :required="true"
               :intDigits="2" :decDigits="2"
               suffix="%"
@@ -689,7 +777,7 @@ async function shareResult() {
           </div>
         </div>
       </div>
-      <div class="input-grid">
+      <div class="input-grid input-grid--weight">
         <AppInput
           v-model="calc.inputWeight"
           :label="settings.weightUnit === 'kg' ? t('calc.inputWeight') : t('calc.inputWeightTonnes')"
@@ -708,26 +796,31 @@ async function shareResult() {
 
     <!-- Processing settings — collapsible, secondary -->
     <SectionCard class="section-processing" :title="t('calc.processingOrder')" :collapsible="true" :collapsed="true">
-      <AppSelect
-        v-model="calc.processingOrder"
-        :label="t('calc.processingOrder')"
-        :options="processingOrderOptions"
-      />
-      <InfoTip :text="t('calc.processingOrderTip')" />
-      <AppSelect
-        v-model="calc.tonnePercentMethod"
-        :label="t('calc.tonnePercentMethod')"
-        :options="tonnePercentOptions"
-      />
-      <InfoTip :text="t('calc.tonnePercentMethodTip')" />
+      <div class="field-with-tip">
+        <AppSelect
+          v-model="calc.processingOrder"
+          :label="t('calc.processingOrder')"
+          :options="processingOrderOptions"
+        />
+        <InfoTip :text="t('calc.processingOrderTip')" />
+      </div>
+      <div class="field-with-tip">
+        <AppSelect
+          v-model="calc.tonnePercentMethod"
+          :label="t('calc.tonnePercentMethod')"
+          :options="tonnePercentOptions"
+        />
+        <InfoTip :text="t('calc.tonnePercentMethodTip')" />
+      </div>
       <!-- KZ: storage always on physical weight per regulations, hide selector -->
-      <AppSelect
-        v-if="!isKZ"
-        v-model="calc.storageBasis"
-        :label="t('calc.storageBasis')"
-        :options="storageBasisOptions"
-      />
-      <InfoTip v-if="!isKZ" :text="t('calc.storageBasisTip')" />
+      <div v-if="!isKZ" class="field-with-tip">
+        <AppSelect
+          v-model="calc.storageBasis"
+          :label="t('calc.storageBasis')"
+          :options="storageBasisOptions"
+        />
+        <InfoTip :text="t('calc.storageBasisTip')" />
+      </div>
     </SectionCard>
 
     <!-- Rates — collapsible -->
@@ -735,21 +828,24 @@ async function shareResult() {
       <div class="elevator-badge" v-if="calc.selectedElevatorName">
         {{ calc.selectedElevatorName }}
       </div>
-      <div class="input-grid">
-        <AppInput v-model="calc.loadingRate" :label="t('calc.loadingRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonne')" />
-        <AppInput v-model="calc.dryingRate" :label="t('calc.dryingRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonnePercent')" />
-      </div>
-      <div class="input-grid">
-        <AppInput v-model="calc.cleaningRate" :label="t('calc.cleaningRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonnePercent')" />
-        <AppInput v-model="calc.storageRate" :label="t('calc.storageRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonneDay')" />
-      </div>
-      <div class="input-grid">
-        <AppInput v-model="calc.unloadingRate" :label="t('calc.unloadingRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonne')" />
-        <AppInput v-model="calc.logisticsRate" :label="t('calc.logisticsRate')" :min="0" :intDigits="6" :decDigits="2" :suffix="nf.currencySymbol.value + t('calc.unitPerTonne')" />
-      </div>
-      <div class="input-grid">
-        <AppInput v-model="calc.additionalCosts" :label="t('calc.additionalCosts')" :min="0" :intDigits="8" :decDigits="2" :suffix="nf.currencySymbol.value" enterkeyhint="done" />
-        <div></div>
+      <div class="rate-grid">
+        <div v-for="rc in rateCells" :key="rc.key" class="rate-cell" :class="{ 'rate-cell--active': rc.model() > 0 }" @click="toggleRateEdit(rc.key)">
+          <span class="rate-cell-name">{{ rc.label }}</span>
+          <template v-if="editingRate === rc.key">
+            <input
+              type="text"
+              inputmode="decimal"
+              class="rate-cell-input"
+              :data-key="rc.key"
+              :value="rc.model() || ''"
+              @input="rc.set(parseFloat(($event.target as HTMLInputElement).value.replace(',','.')) || 0)"
+              @keydown.enter="editingRate = null"
+              @blur="editingRate = null"
+              @click.stop
+            />
+          </template>
+          <span v-else class="rate-cell-display">{{ rc.model() > 0 ? nf.formatNumber(rc.model(), 2) : '—' }} <span class="rate-cell-unit">{{ rc.unit }}</span></span>
+        </div>
       </div>
     </SectionCard>
 
@@ -853,13 +949,13 @@ async function shareResult() {
         <!-- Toolbar -->
         <div class="breakeven-divider"></div>
         <div class="toolbar">
-          <button class="toolbar-btn toolbar-btn--primary" @click="save()" :title="t('calc.save')">
+          <button class="toolbar-btn toolbar-btn--primary" @click="promptSave()" :title="t('calc.save')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
           </button>
           <button
             v-if="canReceive"
             class="toolbar-btn toolbar-btn--receive"
-            @click="receiveGrain()"
+            @click="promptReceive()"
             :title="t('ledger.receive')"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -993,16 +1089,46 @@ async function shareResult() {
         </button>
       </div>
     </BottomSheet>
+
+    <!-- Note prompt sheet -->
+    <BottomSheet :open="showNoteSheet" :title="t('ledger.note')" @close="showNoteSheet = false">
+      <div class="note-sheet">
+        <textarea
+          v-model="noteText"
+          class="note-input"
+          rows="2"
+          :placeholder="t('ledger.notePlaceholder')"
+          @keydown.enter.ctrl.prevent="confirmNoteAction()"
+        ></textarea>
+        <div class="note-actions">
+          <button class="btn btn-secondary btn-sm" @click="showNoteSheet = false">{{ t('common.cancel') }}</button>
+          <button class="btn btn-primary btn-sm" @click="confirmNoteAction()">{{ t('common.save') }}</button>
+        </div>
+      </div>
+    </BottomSheet>
   </div>
 </template>
 
 <style scoped>
+.note-sheet { padding: 0 4px; }
+.note-input {
+  width: 100%; padding: 10px 12px; font-size: 15px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-input-bg); color: var(--color-text);
+  outline: none; resize: none; font-family: inherit;
+  -webkit-appearance: none; box-sizing: border-box;
+}
+.note-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-alpha); }
+.note-actions { display: flex; gap: 8px; margin-top: 12px; }
+.note-actions .btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.note-actions .btn-primary { background: var(--color-primary); color: #fff; }
+.note-actions .btn-secondary { background: var(--color-secondary-bg); color: var(--color-text); }
 .calculator-view {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 .hint-banner {
   display: flex;
@@ -1050,19 +1176,47 @@ async function shareResult() {
 .has-elevator .section-processing { order: 4; }
 .has-elevator .section-rates      { order: 5; }
 .has-elevator .error-message      { order: 6; }
+.field-with-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+}
+.field-with-tip :deep(.form-group) {
+  flex: 1;
+  min-width: 0;
+}
+.field-with-tip > :last-child {
+  margin-top: 1px;
+}
 .input-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0 12px;
 }
+.input-grid--weight {
+  grid-template-columns: 72px 1fr 1fr;
+  gap: 0 6px;
+}
+.input-grid--weight :deep(.form-group:first-child) {
+  grid-column: 1 / 3;
+}
+.input-grid--weight :deep(.form-group:last-child) {
+  grid-column: 3;
+}
+.input-grid :deep(.form-group) {
+  margin-bottom: 0;
+}
 .elevator-select-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 .elevator-select-row .elevator-select {
   flex: 1;
   min-width: 0;
+}
+.elevator-select-row .elevator-select :deep(.form-group) {
+  margin-bottom: 0;
 }
 .elevator-edit-btn {
   flex-shrink: 0;
@@ -1076,7 +1230,6 @@ async function shareResult() {
   border-radius: 8px;
   color: var(--color-primary);
   cursor: pointer;
-  margin-bottom: 12px;
   transition: background 0.15s;
   -webkit-tap-highlight-color: transparent;
 }
@@ -1085,12 +1238,15 @@ async function shareResult() {
 }
 .culture-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 .culture-row .culture-select {
   flex: 1;
   min-width: 0;
+}
+.culture-row .culture-select :deep(.form-group) {
+  margin-bottom: 0;
 }
 .culture-edit-btn {
   flex-shrink: 0;
@@ -1104,7 +1260,6 @@ async function shareResult() {
   border-radius: 8px;
   color: var(--color-primary);
   cursor: pointer;
-  margin-bottom: 12px;
   transition: background 0.15s;
   -webkit-tap-highlight-color: transparent;
 }
@@ -1134,7 +1289,7 @@ async function shareResult() {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .price-type-seg-label {
   font-size: 13px;
@@ -1169,28 +1324,17 @@ async function shareResult() {
 }
 /* Quality table */
 .quality-table {
-  margin-bottom: 12px;
-}
-.quality-table-header {
-  display: grid;
-  grid-template-columns: 72px 1fr 1fr;
-  gap: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--color-divider);
-  margin-bottom: 8px;
-}
-.quality-table-header .quality-table-col {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-align: center;
+  margin-bottom: 4px;
 }
 .quality-table-row {
   display: grid;
   grid-template-columns: 72px 1fr 1fr;
   gap: 6px;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+}
+.quality-table-row:last-child {
+  margin-bottom: 0;
 }
 .quality-table-label {
   font-size: 13px;
@@ -1230,13 +1374,66 @@ async function shareResult() {
   border-radius: 8px;
   font-weight: 600;
 }
+.rate-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.rate-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-input-bg);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.rate-cell--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-alpha);
+}
+.rate-cell-name {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.rate-cell--active .rate-cell-name {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.rate-cell-display {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.rate-cell-unit {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+.rate-cell-input {
+  width: 70px;
+  padding: 2px 6px;
+  font-size: 14px;
+  text-align: right;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: var(--color-card-bg);
+  color: var(--color-text);
+  outline: none;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+}
 .elevator-badge {
   background: var(--color-primary-alpha);
   color: var(--color-primary);
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   display: inline-block;
 }
 .results-section :deep(.section-card) {
@@ -1257,7 +1454,7 @@ async function shareResult() {
 .toolbar {
   display: flex;
   justify-content: center;
-  gap: 16px;
+  gap: 10px;
   padding: 4px 0;
 }
 .toolbar-btn {
@@ -1293,7 +1490,7 @@ async function shareResult() {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .segment-control {
   display: grid;
@@ -1301,10 +1498,10 @@ async function shareResult() {
   border: 1px solid var(--color-border);
   border-radius: 10px;
   overflow: hidden;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 .segment-btn {
-  padding: 10px 4px;
+  padding: 7px 4px;
   border: none;
   background: transparent;
   font-size: 13px;
@@ -1323,23 +1520,23 @@ async function shareResult() {
   color: white;
 }
 .service-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 6px;
 }
 .svc-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 1px;
+  padding: 4px 2px;
   border: 1.5px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition: all 0.15s;
-  flex: 1 0 auto;
 }
 .svc-btn--active {
   background: var(--color-primary-alpha);
@@ -1365,8 +1562,11 @@ async function shareResult() {
   color: var(--color-primary);
 }
 .breakeven-divider {
-  border-top: 1px dashed var(--color-border);
-  margin: 8px 0;
+  border-top: 2px solid var(--color-border);
+  margin: 6px 0;
+}
+.results-section :deep(.result-row) {
+  border-bottom: none;
 }
 /* Clickable result rows */
 .clickable-row {
@@ -1384,7 +1584,7 @@ async function shareResult() {
 }
 /* Breakdown styles */
 .bd-section {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 .bd-section-title {
   font-size: 13px;

@@ -36,7 +36,8 @@ const filteredRecords = computed(() => {
   const q = searchQuery.value.toLowerCase().trim();
   return store.records.filter(r =>
     r.elevatorName.toLowerCase().includes(q) ||
-    formatDate(r.createdAt).includes(q)
+    formatDate(r.createdAt).includes(q) ||
+    (r.note && r.note.toLowerCase().includes(q))
   );
 });
 
@@ -152,6 +153,7 @@ function loadRecord(record: (typeof store.records)[number]) {
               <span class="highlight">{{ nf.formatMoney(record.result.totalCost) }}</span>
             </div>
           </div>
+          <div v-if="record.note" class="record-note">{{ record.note }}</div>
         </div>
       </SectionCard>
       <template #actions>
@@ -169,14 +171,14 @@ function loadRecord(record: (typeof store.records)[number]) {
 
 <style scoped>
 .history-view {
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 .header h2 {
   margin: 0;
@@ -227,6 +229,12 @@ function loadRecord(record: (typeof store.records)[number]) {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-primary);
+}
+.record-note {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-style: italic;
+  margin-top: 4px;
 }
 .record-row {
   display: flex;

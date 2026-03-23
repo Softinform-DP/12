@@ -299,8 +299,8 @@ const showHidden = ref(false);
           </div>
         </div>
 
-        <template #actions>
-          <button class="swipe-btn-history" @click="toggleHistory(culture.id)">
+        <template #actions="{ close: closeSwipe }">
+          <button class="swipe-btn-history" @click="toggleHistory(culture.id); closeSwipe()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             {{ t('cultures.priceHistory') }}
           </button>
@@ -348,12 +348,12 @@ const showHidden = ref(false);
 
 <style scoped>
 .prices-view {
-  padding: 16px;
-  padding-bottom: 80px;
+  padding: 12px;
+  padding-bottom: 60px;
 }
 h2 {
   font-size: 20px;
-  margin: 0 0 16px;
+  margin: 0 0 10px;
 }
 .empty-state {
   text-align: center;

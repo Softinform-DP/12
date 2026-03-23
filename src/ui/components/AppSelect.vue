@@ -5,6 +5,7 @@ const props = defineProps<{
   modelValue: string;
   label: string;
   options: { value: string; label: string }[];
+  hideLabel?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -26,12 +27,13 @@ function onChange(event: Event) {
 </script>
 
 <template>
-  <div class="form-group">
-    <label :for="selectId" class="form-label">{{ label }}</label>
+  <div class="form-group" :class="{ 'form-group--no-label': hideLabel }">
+    <label v-if="!hideLabel" :for="selectId" class="form-label">{{ label }}</label>
     <select
       :id="selectId"
       :value="modelValue"
       class="form-select"
+      :class="{ 'form-select--placeholder': !modelValue }"
       @change="onChange"
     >
       <option
@@ -47,7 +49,10 @@ function onChange(event: Event) {
 
 <style scoped>
 .form-group {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+.form-group:last-child {
+  margin-bottom: 0;
 }
 .form-label {
   display: block;
@@ -57,8 +62,10 @@ function onChange(event: Event) {
 }
 .form-select {
   width: 100%;
-  padding: 10px 12px;
+  height: 44px;
+  padding: 0 12px;
   font-size: 16px;
+  box-sizing: border-box;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-input-bg);
@@ -70,6 +77,12 @@ function onChange(event: Event) {
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 32px;
+}
+.form-group--no-label {
+  margin-bottom: 4px;
+}
+.form-select--placeholder {
+  color: var(--color-text-secondary);
 }
 .form-select:focus {
   border-color: var(--color-primary);

@@ -1,7 +1,7 @@
 export default {
   app: {
     name: 'GrainCheck',
-    tagline: 'Құн калькуляторы',
+    tagline: 'Астық калькуляторы және есебі',
   },
   nav: {
     calculator: 'Калькулятор',
@@ -25,7 +25,7 @@ export default {
     colBase: 'Базис',
     inputWeight: 'Физикалық салмақ, кг',
     inputWeightTonnes: 'Физикалық салмақ, т',
-    storageTime: 'Сақтау мерзімі, тәулік',
+    storageTime: 'Сақтау, тәулік',
     processingOrder: 'Өңдеу тәртібі',
     processingOrders: {
       independent: 'Кептіру және тазалау тәуелсіз',
@@ -86,7 +86,7 @@ export default {
     culture: 'Дақыл',
     manualInput: 'Қолмен енгізу',
     currentGrainPrice: 'Ағымдағы баға',
-    serviceImpact: 'Қызметтердің бағаға әсері',
+    serviceImpact: 'Қызметтердің сату бағасына әсері',
     selectedServicesCost: 'Таңдалған қызметтердің құны',
     adjustedGrainPrice: 'Қызметтерден кейінгі астық бағасы',
     pricePerPhysical: 'Физикалық салмақ бағасы',
@@ -140,6 +140,7 @@ export default {
     noCultures: 'Дақылдар көрсетілмеген',
     selectCulture: 'Дақылды таңдаңыз',
     autoUpdateRates: 'Калькулятордан тарифтерді жаңарту',
+    autoUpdatePrices: 'Калькулятордан бағаларды жаңарту',
     singleTariff: 'Барлық дақылдар үшін бірыңғай тарифтер',
     defaultCulture: 'Әдепкі дақыл',
     culturePrices: 'Дақылдар бағасы',
@@ -235,7 +236,7 @@ export default {
   },
   onboarding: {
     slide1Title: 'GrainCheck',
-    slide1Text: 'Фермерлерге арналған астық құны калькуляторы',
+    slide1Text: 'Элеватордағы астық калькуляторы және есебі',
     slide2Title: 'Элеватор профильдері',
     slide2Text: 'Әр элеватордың базистік көрсеткіштері мен тарифтерін сақтаңыз',
     slide3Title: 'Есептеу тарихы',

@@ -22,11 +22,15 @@ export interface GrainBalance {
   totalValue: number;
   /** Weighted average price per credited tonne */
   avgPricePerTonne: number;
+  /** Archive period boundaries (only for archived balances) */
+  periodFrom?: string;
+  periodTo?: string;
 }
 
 export const useGrainLedgerStore = defineStore('grainLedger', () => {
   const operations = ref<GrainOperation[]>([]);
-  const archivedKeys = ref<Set<string>>(new Set());
+  /** key → sorted array of cutoff ISO dates (each cutoff creates a separate archive period) */
+  const archivedKeys = ref<Map<string, string[]>>(new Map());
   const loading = ref(false);
 
   async function load() {
@@ -40,7 +44,7 @@ export const useGrainLedgerStore = defineStore('grainLedger', () => {
       archivedKeys.value = keys;
     } catch {
       operations.value = [];
-      archivedKeys.value = new Set();
+      archivedKeys.value = new Map<string, string[]>();
     } finally {
       loading.value = false;
     }
@@ -101,8 +105,11 @@ export const useGrainLedgerStore = defineStore('grainLedger', () => {
   function getWriteOffPrice(elevatorId: string, cultureName: string, dispatchWeight: number): number {
     const settings = useSettingsStore();
     const method = settings.valuationMethod;
+    const key = `${elevatorId}::${cultureName}`;
+    const cutoffs = archivedKeys.value.get(key);
+    const lastCutoff = cutoffs && cutoffs.length > 0 ? cutoffs[cutoffs.length - 1] : null;
     const ops = operations.value
-      .filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName)
+      .filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName && (!lastCutoff || o.createdAt > lastCutoff))
       .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
 
     if (method === 'weighted_average') {
@@ -172,77 +179,115 @@ export const useGrainLedgerStore = defineStore('grainLedger', () => {
     return Math.round(totalCost / consumed * 100) / 100;
   }
 
-  /** Compute balances grouped by elevator × culture */
-  const balances = computed<GrainBalance[]>(() => {
-    const map = new Map<string, GrainBalance>();
-
-    for (const op of operations.value) {
-      const key = `${op.elevatorId}::${op.cultureName}`;
-      let b = map.get(key);
-      if (!b) {
-        b = {
-          elevatorId: op.elevatorId,
-          elevatorName: op.elevatorName,
-          cultureName: op.cultureName,
-          totalPhysical: 0,
-          totalCredited: 0,
-          totalDispatched: 0,
-          totalAdjustment: 0,
-          balance: 0,
-          totalValue: 0,
-          avgPricePerTonne: 0,
-        };
-        map.set(key, b);
-      }
-
+  /** Build a balance from a subset of operations */
+  function buildBalance(ops: GrainOperation[]): GrainBalance | null {
+    if (ops.length === 0) return null;
+    const first = ops[0];
+    const b: GrainBalance = {
+      elevatorId: first.elevatorId,
+      elevatorName: first.elevatorName,
+      cultureName: first.cultureName,
+      totalPhysical: 0,
+      totalCredited: 0,
+      totalDispatched: 0,
+      totalAdjustment: 0,
+      balance: 0,
+      totalValue: 0,
+      avgPricePerTonne: 0,
+    };
+    for (const op of ops) {
       if (op.type === 'receipt') {
         b.totalPhysical += op.physicalWeight;
         b.totalCredited += op.creditedWeight;
       } else if (op.type === 'dispatch') {
         b.totalDispatched += op.creditedWeight;
       } else if (op.type === 'adjustment') {
-        b.totalAdjustment += op.creditedWeight; // can be negative
+        b.totalAdjustment += op.creditedWeight;
       }
     }
-
-    for (const b of map.values()) {
-      b.balance = Math.round((b.totalCredited - b.totalDispatched + b.totalAdjustment) * 1000) / 1000;
-      // Compute weighted average price for remaining stock
-      const ops = operations.value
-        .filter(o => o.elevatorId === b.elevatorId && o.cultureName === b.cultureName)
-        .sort((a, c) => a.date.localeCompare(c.date) || a.createdAt.localeCompare(c.createdAt));
-      const avgPrice = getWeightedAveragePrice(ops);
-      b.avgPricePerTonne = avgPrice;
-      if (b.balance > 0 && avgPrice > 0) {
-        b.totalValue = Math.round(b.balance * avgPrice * 100) / 100;
-      }
+    b.balance = Math.round((b.totalCredited - b.totalDispatched + b.totalAdjustment) * 1000) / 1000;
+    const sorted = [...ops].sort((a, c) => a.date.localeCompare(c.date) || a.createdAt.localeCompare(c.createdAt));
+    const avgPrice = getWeightedAveragePrice(sorted);
+    b.avgPricePerTonne = avgPrice;
+    if (b.balance > 0 && avgPrice > 0) {
+      b.totalValue = Math.round(b.balance * avgPrice * 100) / 100;
     }
+    return b;
+  }
 
-    return [...map.values()].filter(b => b.balance !== 0 || b.totalCredited > 0);
+  /** Group operations by elevator×culture key */
+  function groupByKey(ops: GrainOperation[]): Map<string, GrainOperation[]> {
+    const map = new Map<string, GrainOperation[]>();
+    for (const op of ops) {
+      const key = `${op.elevatorId}::${op.cultureName}`;
+      let arr = map.get(key);
+      if (!arr) { arr = []; map.set(key, arr); }
+      arr.push(op);
+    }
+    return map;
+  }
+
+  /** Active (non-archived) balances — operations created AFTER the last archive cutoff */
+  const activeBalances = computed<GrainBalance[]>(() => {
+    const result: GrainBalance[] = [];
+    const grouped = groupByKey(operations.value);
+    for (const [key, ops] of grouped) {
+      const cutoffs = archivedKeys.value.get(key);
+      const lastCutoff = cutoffs && cutoffs.length > 0 ? cutoffs[cutoffs.length - 1] : null;
+      const activeOps = lastCutoff ? ops.filter(o => o.createdAt > lastCutoff) : ops;
+      const b = buildBalance(activeOps);
+      if (b && (b.balance !== 0 || b.totalCredited > 0)) result.push(b);
+    }
+    return result;
   });
 
-  /** Active (non-archived) balances */
-  const activeBalances = computed(() =>
-    balances.value.filter(b => !archivedKeys.value.has(`${b.elevatorId}::${b.cultureName}`))
-  );
+  /** Archived balances — each cutoff creates a separate archive period */
+  const archivedBalances = computed<GrainBalance[]>(() => {
+    const result: GrainBalance[] = [];
+    for (const [key, cutoffs] of archivedKeys.value) {
+      const [elevatorId, cultureName] = key.split('::');
+      const allKeyOps = operations.value.filter(
+        o => o.elevatorId === elevatorId && o.cultureName === cultureName,
+      );
+      for (let i = 0; i < cutoffs.length; i++) {
+        const from = i > 0 ? cutoffs[i - 1] : null;
+        const to = cutoffs[i];
+        const periodOps = allKeyOps.filter(o =>
+          o.createdAt <= to && (from === null || o.createdAt > from),
+        );
+        const b = buildBalance(periodOps);
+        if (b && (b.balance !== 0 || b.totalCredited > 0)) {
+          b.periodFrom = from ?? undefined;
+          b.periodTo = to;
+          result.push(b);
+        }
+      }
+    }
+    return result;
+  });
 
-  /** Archived balances */
-  const archivedBalances = computed(() =>
-    balances.value.filter(b => archivedKeys.value.has(`${b.elevatorId}::${b.cultureName}`))
-  );
+  /** All balances (for backward compat) */
+  const balances = computed<GrainBalance[]>(() => [...activeBalances.value, ...archivedBalances.value]);
 
   async function archiveBalance(elevatorId: string, cultureName: string): Promise<void> {
     const key = `${elevatorId}::${cultureName}`;
-    const next = new Set(archivedKeys.value);
-    next.add(key);
+    const next = new Map(archivedKeys.value);
+    const existing = next.get(key) || [];
+    next.set(key, [...existing, new Date().toISOString()]);
     await container.grainLedgerRepository.setArchivedKeys(next);
     archivedKeys.value = next;
   }
 
+  /** Remove the most recent archive cutoff for this key (unarchive last period) */
   async function unarchiveBalance(elevatorId: string, cultureName: string): Promise<void> {
     const key = `${elevatorId}::${cultureName}`;
-    const next = new Set(archivedKeys.value);
-    next.delete(key);
+    const next = new Map(archivedKeys.value);
+    const existing = next.get(key) || [];
+    if (existing.length <= 1) {
+      next.delete(key);
+    } else {
+      next.set(key, existing.slice(0, -1));
+    }
     await container.grainLedgerRepository.setArchivedKeys(next);
     archivedKeys.value = next;
   }

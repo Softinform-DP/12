@@ -66,10 +66,11 @@ export class LedgerPdfExport {
       const sign = isReceipt || (op.type === 'adjustment' && op.creditedWeight >= 0) ? '+' : '−';
       const price = op.pricePerTonne && op.pricePerTonne > 0 ? ` @ ${op.pricePerTonne.toFixed(2)}${cur}` : '';
 
+      const noteLine = op.note ? `\n  📝 ${op.note}` : '';
       lines.push(
         `${op.date} ${typeLabel}${qual}`,
         `  ${sign}${fmt(op.physicalWeight)} ${L.physShort} / ${sign}${fmt(Math.abs(op.creditedWeight))} ${L.credShort}${price}`,
-        `  ${L.balance}: ${fmt(runCred)} ${L.credShort}`,
+        `  ${L.balance}: ${fmt(runCred)} ${L.credShort}${noteLine}`,
       );
     }
 

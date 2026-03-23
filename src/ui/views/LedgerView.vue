@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useGrainLedgerStore } from '../stores/useGrainLedgerStore';
+import { useGrainLedgerStore, type GrainBalance } from '../stores/useGrainLedgerStore';
 import { useElevatorStore } from '../stores/useElevatorStore';
 import { useCultureStore } from '../stores/useCultureStore';
 import { useNumberFormat } from '../composables/useNumberFormat';
@@ -266,14 +266,47 @@ function toggleOps(elevatorId: string, cultureName: string) {
   }
 }
 
+/** Get last cutoff for a key */
+function getLastCutoff(elevatorId: string, cultureName: string): string | null {
+  const key = `${elevatorId}::${cultureName}`;
+  const cutoffs = ledger.archivedKeys.get(key);
+  return cutoffs && cutoffs.length > 0 ? cutoffs[cutoffs.length - 1] : null;
+}
+
+/** Active operations (after last cutoff) */
 function getOps(elevatorId: string, cultureName: string): GrainOperation[] {
+  const lastCutoff = getLastCutoff(elevatorId, cultureName);
   return ledger.operations
-    .filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName)
+    .filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName && (!lastCutoff || o.createdAt > lastCutoff))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 }
 
+/** Operations for a specific archived period */
+function getArchivedOps(b: { elevatorId: string; cultureName: string; periodFrom?: string; periodTo?: string }): GrainOperation[] {
+  if (!b.periodTo) return [];
+  return ledger.operations
+    .filter(o =>
+      o.elevatorId === b.elevatorId &&
+      o.cultureName === b.cultureName &&
+      o.createdAt <= b.periodTo! &&
+      (!b.periodFrom || o.createdAt > b.periodFrom),
+    )
+    .sort((a, c) => c.date.localeCompare(a.date) || c.createdAt.localeCompare(a.createdAt));
+}
+
+function canUnarchive(b: { elevatorId: string; cultureName: string; periodTo?: string }): boolean {
+  // Only the most recent archive can be unarchived, and only if no active balance exists
+  const key = `${b.elevatorId}::${b.cultureName}`;
+  const cutoffs = ledger.archivedKeys.get(key);
+  if (!cutoffs || cutoffs.length === 0) return false;
+  // Only allow unarchive of the last period
+  if (b.periodTo !== cutoffs[cutoffs.length - 1]) return false;
+  return !ledger.activeBalances.some(ab => ab.elevatorId === b.elevatorId && ab.cultureName === b.cultureName);
+}
+
 function getCostAnalysis(elevatorId: string, cultureName: string) {
-  const ops = ledger.operations.filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName);
+  const lastCutoff = getLastCutoff(elevatorId, cultureName);
+  const ops = ledger.operations.filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName && (!lastCutoff || o.createdAt > lastCutoff));
   const receipts = ops.filter(o => o.type === 'receipt');
   if (receipts.length === 0) return null;
 
@@ -421,23 +454,30 @@ async function deleteOperation(id: string) {
 // ─── Ledger preview ─────────────────────────────────
 const previewOpen = ref(false);
 const previewHtml = ref('');
-const previewElevatorId = ref('');
-const previewCultureName = ref('');
+const previewBalance = ref<GrainBalance | null>(null);
+
+function getPreviewOps(bal: GrainBalance): GrainOperation[] {
+  if (bal.periodTo) {
+    // Archived balance — use period boundaries
+    return getArchivedOps(bal);
+  }
+  // Active balance — use active ops
+  return getOps(bal.elevatorId, bal.cultureName);
+}
 
 function getPreviewData() {
-  const bal = ledger.balances.find(b => b.elevatorId === previewElevatorId.value && b.cultureName === previewCultureName.value);
-  if (!bal) return null;
-  const ops = ledger.operations.filter(o => o.elevatorId === previewElevatorId.value && o.cultureName === previewCultureName.value);
+  if (!previewBalance.value) return null;
+  const bal = previewBalance.value;
+  const ops = getPreviewOps(bal);
   return { bal, ops };
 }
 
-function openLedgerPreview(elevatorId: string, cultureName: string) {
+function openLedgerPreview(bal: GrainBalance) {
   if (!paywall.canExport()) {
     toast.show(t('settings.exportLimit'), 'info');
     return;
   }
-  previewElevatorId.value = elevatorId;
-  previewCultureName.value = cultureName;
+  previewBalance.value = bal;
   const data = getPreviewData();
   if (!data) return;
   previewHtml.value = ledgerPdfExport.buildHtml(data.bal, data.ops, settings.language, nf.currencySymbol.value);
@@ -575,12 +615,12 @@ const showGeneralButtons = computed(() => !expandedKey.value);
 
     <!-- Balance cards -->
     <SwipeItem
-      v-for="b in filteredBalances"
+      v-for="(b, bIdx) in filteredBalances"
       :key="b.elevatorId + '::' + b.cultureName"
       :actions-width="140"
       :disabled="expandedKey === b.elevatorId + '::' + b.cultureName"
     >
-    <SectionCard>
+    <SectionCard :class="{ 'balance-card--alt': bIdx % 2 === 1 }">
       <div class="balance-card" @click="toggleOps(b.elevatorId, b.cultureName)">
         <div class="balance-header">
           <span class="balance-elevator">{{ b.elevatorName }}</span>
@@ -763,7 +803,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
       </template>
     </SectionCard>
       <template #actions>
-        <button class="swipe-btn-preview" @click="openLedgerPreview(b.elevatorId, b.cultureName)">
+        <button class="swipe-btn-preview" @click="openLedgerPreview(b)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           {{ t('ledger.preview') }}
         </button>
@@ -785,16 +825,12 @@ const showGeneralButtons = computed(() => !expandedKey.value);
     <!-- Archived balances -->
     <template v-if="showArchive">
       <SwipeItem
-        v-for="b in filteredArchivedBalances"
-        :key="'arch-' + b.elevatorId + '::' + b.cultureName"
-        :actions-width="100"
+        v-for="(b, idx) in filteredArchivedBalances"
+        :key="'arch-' + b.elevatorId + '::' + b.cultureName + '::' + (b.periodTo || idx)"
+        :actions-width="canUnarchive(b) ? 100 : 0"
       >
-        <SectionCard class="archived-card">
+        <SectionCard class="archived-card" :collapsible="true" :collapsed="true" :title="b.elevatorName + ' — ' + b.cultureName">
           <div class="balance-card">
-            <div class="balance-header">
-              <span class="balance-elevator">{{ b.elevatorName }}</span>
-              <span class="balance-culture">{{ b.cultureName }}</span>
-            </div>
             <div class="balance-grid">
               <div class="balance-item">
                 <span class="balance-label">{{ t('ledger.received') }}</span>
@@ -809,9 +845,30 @@ const showGeneralButtons = computed(() => !expandedKey.value);
               <span class="balance-label">{{ t('ledger.balance') }}</span>
               <span class="balance-num balance-num--primary">{{ nf.formatNumber(b.balance, 3) }} {{ t('calc.unitTonne') }}</span>
             </div>
+            <!-- Archived operations -->
+            <div class="ops-list">
+              <div
+                v-for="op in getArchivedOps(b)"
+                :key="op.id"
+                class="op-row" :class="'op-row--' + op.type"
+              >
+                <div class="op-row-header">
+                  <span class="op-type-badge">{{ opTypeLabel(op.type) }}</span>
+                  <span class="op-date">{{ formatDate(op.date) }}</span>
+                </div>
+                <div class="op-row-details">
+                  <span class="op-phys">{{ op.type === 'dispatch' ? '−' : '+' }}{{ nf.formatNumber(op.physicalWeight, 3) }} т</span>
+                  <span v-if="op.humidity != null || op.mixin != null" class="op-quality">{{ op.humidity != null ? op.humidity + '%' : '' }}{{ op.humidity != null && op.mixin != null ? ' / ' : '' }}{{ op.mixin != null ? op.mixin + '%' : '' }}</span>
+                  <span class="op-arrow">→</span>
+                  <span class="op-cred">{{ nf.formatNumber(op.creditedWeight, 3) }} т</span>
+                  <span v-if="op.pricePerTonne" class="op-price">{{ nf.formatMoney(op.pricePerTonne) }}/т</span>
+                </div>
+                <div v-if="op.note" class="op-note">{{ op.note }}</div>
+              </div>
+            </div>
           </div>
         </SectionCard>
-        <template #actions>
+        <template v-if="canUnarchive(b)" #actions>
           <button class="swipe-btn-edit" @click="unarchive(b.elevatorId, b.cultureName)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><polyline points="12 16 12 10"/><polyline points="9 13 12 10 15 13"/></svg>
             {{ t('ledger.unarchive') }}
@@ -838,8 +895,8 @@ const showGeneralButtons = computed(() => !expandedKey.value);
 </template>
 
 <style scoped>
-.ledger-view { padding: 16px; padding-bottom: 80px; }
-h2 { font-size: 20px; margin: 0 0 16px 0; }
+.ledger-view { padding: 12px; padding-bottom: 60px; }
+h2 { font-size: 20px; margin: 0 0 10px 0; }
 
 /* Action buttons */
 .ledger-actions { display: flex; gap: 8px; margin: 12px 0; }
@@ -929,6 +986,9 @@ h2 { font-size: 20px; margin: 0 0 16px 0; }
 .empty-state { text-align: center; color: var(--color-text-secondary); padding: 40px 16px; font-size: 15px; }
 
 /* Balance card */
+:deep(.balance-card--alt) {
+  background: rgba(128, 128, 128, 0.06);
+}
 .balance-card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .balance-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .balance-elevator { font-size: 15px; font-weight: 600; }
@@ -971,7 +1031,8 @@ h2 { font-size: 20px; margin: 0 0 16px 0; }
 .edit-form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 
 /* Form inputs */
-.form-group { margin-bottom: 12px; }
+.form-group { margin-bottom: 8px; }
+.form-group:last-child { margin-bottom: 0; }
 .form-label { display: block; font-size: 13px; color: var(--color-text-secondary); margin-bottom: 4px; }
 .form-input { width: 100%; padding: 10px 12px; font-size: 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-input-bg); color: var(--color-text); outline: none; -webkit-appearance: none; box-sizing: border-box; }
 .form-input:focus { border-color: var(--color-primary); }

@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import type { StorageAdapter } from '../adapters/StorageAdapter';
-import type { ElevatorProfile, ElevatorRates } from '../../domain/interfaces/types';
+import type { ElevatorProfile, ElevatorRates, CulturePriceEntry } from '../../domain/interfaces/types';
 
 const COLLECTION_KEY = 'elevators';
 
@@ -51,10 +51,22 @@ export class ElevatorRepository {
     return elevator;
   }
 
-  private ratesChanged(a: ElevatorRates, b: ElevatorRates): boolean {
-    return a.loadingRate !== b.loadingRate || a.dryingRate !== b.dryingRate ||
-      a.cleaningRate !== b.cleaningRate || a.storageRate !== b.storageRate ||
-      a.unloadingRate !== b.unloadingRate;
+  private ratesChanged(existing: ElevatorProfile, updates: Partial<Omit<ElevatorProfile, 'id' | 'createdAt'>>): boolean {
+    if (updates.rates) {
+      const a = existing.rates;
+      const b = updates.rates;
+      if (a.loadingRate !== b.loadingRate || a.dryingRate !== b.dryingRate ||
+        a.cleaningRate !== b.cleaningRate || a.storageRate !== b.storageRate ||
+        a.unloadingRate !== b.unloadingRate) return true;
+    }
+    if (updates.logisticsRate !== undefined && updates.logisticsRate !== (existing.logisticsRate ?? 0)) return true;
+    if (updates.additionalCosts !== undefined && updates.additionalCosts !== (existing.additionalCosts ?? 0)) return true;
+    if (updates.cultureRates !== undefined) {
+      const oldCR = JSON.stringify(existing.cultureRates ?? {});
+      const newCR = JSON.stringify(updates.cultureRates ?? {});
+      if (oldCR !== newCR) return true;
+    }
+    return false;
   }
 
   async update(id: string, updates: Partial<Omit<ElevatorProfile, 'id' | 'createdAt'>>): Promise<ElevatorProfile | null> {
@@ -65,10 +77,33 @@ export class ElevatorRepository {
     const existing = all[index];
 
     // If rates changed, push old rates to history
-    if (updates.rates && this.ratesChanged(existing.rates, updates.rates)) {
+    if (this.ratesChanged(existing, updates)) {
       const history = existing.ratesHistory ?? [];
-      history.push({ rates: { ...existing.rates }, changedAt: existing.updatedAt });
+      history.push({
+        rates: { ...existing.rates },
+        logisticsRate: existing.logisticsRate ?? 0,
+        additionalCosts: existing.additionalCosts ?? 0,
+        cultureRates: existing.cultureRates ? JSON.parse(JSON.stringify(existing.cultureRates)) : undefined,
+        changedAt: existing.updatedAt,
+      });
       updates = { ...updates, ratesHistory: history };
+    }
+
+    // Track culture price changes
+    if (updates.culturePrices) {
+      const oldPrices = existing.culturePrices ?? {};
+      const newPrices = updates.culturePrices;
+      const priceHistory = existing.culturePriceHistory ? JSON.parse(JSON.stringify(existing.culturePriceHistory)) as Record<string, CulturePriceEntry[]> : {} as Record<string, CulturePriceEntry[]>;
+      const now = new Date().toISOString();
+      for (const [cId, newPrice] of Object.entries(newPrices)) {
+        if (newPrice > 0 && newPrice !== (oldPrices[cId] ?? 0)) {
+          if (!priceHistory[cId]) priceHistory[cId] = [];
+          priceHistory[cId].push({ price: newPrice, date: now });
+        }
+      }
+      if (Object.keys(priceHistory).length > 0) {
+        updates = { ...updates, culturePriceHistory: priceHistory };
+      }
     }
 
     all[index] = {
