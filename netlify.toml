@@ -1,8 +1,0 @@
-[build]
-  publish = "docs"
-  command = "echo 'Static site, no build needed'"
-
-[[redirects]]
-  from = "/privacy"
-  to = "/privacy.html"
-  status = 200
