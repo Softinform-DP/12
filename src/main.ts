@@ -23,14 +23,13 @@ async function bootstrap() {
 
   app.mount('#app');
 
-  // Load saved settings (country, language, theme) immediately after mount
-  const { useSettingsStore } = await import('./ui/stores/useSettingsStore');
+  // Load settings and paywall in parallel after mount
+  const [{ useSettingsStore }, { paywall }] = await Promise.all([
+    import('./ui/stores/useSettingsStore'),
+    import('./services/Paywall'),
+  ]);
   const settingsStore = useSettingsStore();
-  await settingsStore.load();
-
-  // Load paywall subscription state
-  const { paywall } = await import('./services/Paywall');
-  await paywall.load();
+  await Promise.all([settingsStore.load(), paywall.load()]);
 
   // Register service worker for offline support
   if ('serviceWorker' in navigator) {

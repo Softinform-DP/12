@@ -3,18 +3,22 @@ defineProps<{
   label: string;
   value: string | number;
   highlight?: boolean;
+  clickable?: boolean;
 }>();
 </script>
 
 <template>
   <div
     class="result-row"
-    :class="{ 'result-row--highlight': highlight }"
+    :class="{ 'result-row--highlight': highlight, 'result-row--clickable': clickable }"
     role="row"
     :aria-label="`${label}: ${value}`"
   >
     <span class="result-label">{{ label }}</span>
     <span class="result-value">{{ value }}</span>
+    <svg v-if="clickable" class="result-magnifier" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
   </div>
 </template>
 
@@ -60,6 +64,19 @@ defineProps<{
   font-size: 18px;
   color: var(--color-primary);
   font-weight: 700;
+}
+.result-row--clickable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.result-row--clickable:active {
+  opacity: 0.7;
+}
+.result-magnifier {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  opacity: 0.5;
+  margin-left: 4px;
 }
 @keyframes fadeSlideIn {
   from { opacity: 0; transform: translateY(4px); }

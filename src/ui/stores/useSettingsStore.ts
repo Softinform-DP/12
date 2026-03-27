@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { container } from '../../services/Container';
 import { eventBus, AppEvents } from '../../services/EventBus';
-import { GrainPriceType } from '../../domain/interfaces/types';
+import { GrainPriceType, ProcessingOrder, TonnePercentMethod, StorageBasis } from '../../domain/interfaces/types';
 import type { CountryCode } from '../../domain/interfaces/types';
 import type { SupportedLocale } from '../../i18n';
 import { i18n } from '../../i18n';
@@ -22,6 +22,9 @@ interface AppSettings {
   defaultCultureId?: string;
   valuationMethod?: ValuationMethod;
   grainInWastePercent?: number;
+  defaultProcessingOrder?: ProcessingOrder;
+  defaultTonnePercentMethod?: TonnePercentMethod;
+  defaultStorageBasis?: StorageBasis;
   autoUpdateCulturePrices?: boolean;
   cultureOrder?: string[];
   hiddenCultureIds?: string[];
@@ -35,10 +38,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const theme = ref<ThemeMode>('auto');
   const weightUnit = ref<WeightUnit>('kg');
   const currency = ref<CurrencySetting>('auto');
-  const defaultGrainPriceType = ref<GrainPriceType>(GrainPriceType.PhysicalWeight);
+  const defaultGrainPriceType = ref<GrainPriceType>(GrainPriceType.CreditedWeight);
   const defaultCultureId = ref<string>('');
   const valuationMethod = ref<ValuationMethod>('weighted_average');
   const grainInWastePercent = ref<number>(0);
+  const defaultProcessingOrder = ref<ProcessingOrder>(ProcessingOrder.Independent);
+  const defaultTonnePercentMethod = ref<TonnePercentMethod>(TonnePercentMethod.Deviation);
+  const defaultStorageBasis = ref<StorageBasis>(StorageBasis.CreditedWeight);
   const autoUpdateCulturePrices = ref(false);
   const cultureOrder = ref<string[]>([]);
   const hiddenCultureIds = ref<string[]>([]);
@@ -76,6 +82,15 @@ export const useSettingsStore = defineStore('settings', () => {
         if (parsed.grainInWastePercent != null && parsed.grainInWastePercent >= 0 && parsed.grainInWastePercent <= 2) {
           grainInWastePercent.value = parsed.grainInWastePercent;
         }
+        if (parsed.defaultProcessingOrder && Object.values(ProcessingOrder).includes(parsed.defaultProcessingOrder)) {
+          defaultProcessingOrder.value = parsed.defaultProcessingOrder;
+        }
+        if (parsed.defaultTonnePercentMethod && Object.values(TonnePercentMethod).includes(parsed.defaultTonnePercentMethod)) {
+          defaultTonnePercentMethod.value = parsed.defaultTonnePercentMethod;
+        }
+        if (parsed.defaultStorageBasis && Object.values(StorageBasis).includes(parsed.defaultStorageBasis)) {
+          defaultStorageBasis.value = parsed.defaultStorageBasis;
+        }
         if (parsed.autoUpdateCulturePrices != null) {
           autoUpdateCulturePrices.value = !!parsed.autoUpdateCulturePrices;
         }
@@ -105,6 +120,9 @@ export const useSettingsStore = defineStore('settings', () => {
       defaultCultureId: defaultCultureId.value || undefined,
       valuationMethod: valuationMethod.value,
       grainInWastePercent: grainInWastePercent.value,
+      defaultProcessingOrder: defaultProcessingOrder.value,
+      defaultTonnePercentMethod: defaultTonnePercentMethod.value,
+      defaultStorageBasis: defaultStorageBasis.value,
       autoUpdateCulturePrices: autoUpdateCulturePrices.value || undefined,
       cultureOrder: cultureOrder.value.length ? cultureOrder.value : undefined,
       hiddenCultureIds: hiddenCultureIds.value.length ? hiddenCultureIds.value : undefined,
@@ -161,6 +179,21 @@ export const useSettingsStore = defineStore('settings', () => {
     await save();
   }
 
+  async function setDefaultProcessingOrder(value: ProcessingOrder) {
+    defaultProcessingOrder.value = value;
+    await save();
+  }
+
+  async function setDefaultTonnePercentMethod(value: TonnePercentMethod) {
+    defaultTonnePercentMethod.value = value;
+    await save();
+  }
+
+  async function setDefaultStorageBasis(value: StorageBasis) {
+    defaultStorageBasis.value = value;
+    await save();
+  }
+
   async function setAutoUpdateCulturePrices(value: boolean) {
     autoUpdateCulturePrices.value = value;
     await save();
@@ -207,6 +240,9 @@ export const useSettingsStore = defineStore('settings', () => {
     defaultCultureId,
     valuationMethod,
     grainInWastePercent,
+    defaultProcessingOrder,
+    defaultTonnePercentMethod,
+    defaultStorageBasis,
     autoUpdateCulturePrices,
     cultureOrder,
     hiddenCultureIds,
@@ -221,6 +257,9 @@ export const useSettingsStore = defineStore('settings', () => {
     setDefaultCultureId,
     setValuationMethod,
     setGrainInWastePercent,
+    setDefaultProcessingOrder,
+    setDefaultTonnePercentMethod,
+    setDefaultStorageBasis,
     setAutoUpdateCulturePrices,
     setCultureOrder,
     toggleHiddenCulture,

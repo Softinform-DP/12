@@ -5,9 +5,8 @@ import { useRouter } from 'vue-router';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { paywall } from '../../services/Paywall';
 import AppSelect from '../components/AppSelect.vue';
-import SectionCard from '../components/SectionCard.vue';
 import { SUPPORTED_LOCALES } from '../../i18n';
-import { GrainPriceType } from '../../domain/interfaces/types';
+import { GrainPriceType, ProcessingOrder, TonnePercentMethod, StorageBasis } from '../../domain/interfaces/types';
 import type { CountryCode } from '../../domain/interfaces/types';
 import type { SupportedLocale } from '../../i18n';
 import type { ThemeMode, WeightUnit, CurrencySetting, ValuationMethod } from '../stores/useSettingsStore';
@@ -17,9 +16,32 @@ const router = useRouter();
 const settings = useSettingsStore();
 const restoreStatus = ref<'idle' | 'loading' | 'success' | 'not_found'>('idle');
 
+// Hidden debug: 5 taps on version number reveals paywall mode switcher
+const debugTapCount = ref(0);
+const showDebugPaywall = ref(false);
+let debugTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onVersionTap() {
+  debugTapCount.value++;
+  if (debugTapTimer) clearTimeout(debugTapTimer);
+  debugTapTimer = setTimeout(() => { debugTapCount.value = 0; }, 2000);
+  if (debugTapCount.value >= 5) {
+    showDebugPaywall.value = !showDebugPaywall.value;
+    debugTapCount.value = 0;
+  }
+}
+
+function setDevTier(tier: 'free' | 'trial' | 'pro') {
+  (paywall as any)._tier.value = tier;
+  if (tier === 'trial' && !(paywall as any)._trialStartedAt.value) {
+    (paywall as any)._trialStartedAt.value = new Date().toISOString();
+  }
+}
+
 const countryOptions = computed(() => [
   { value: 'UA', label: t('countries.UA') },
-  { value: 'KZ', label: t('countries.KZ') },
+  // KZ hidden until Kazakhstan-specific logic is fully implemented
+  // { value: 'KZ', label: t('countries.KZ') },
 ]);
 
 const languageOptions = SUPPORTED_LOCALES.map(l => ({
@@ -54,13 +76,36 @@ const grainPriceTypeOptions = computed(() => [
   { value: GrainPriceType.CreditedWeight, label: t('calc.grainPriceTypes.credited_weight') },
 ]);
 
+const processingOrderOptions = computed(() => [
+  { value: ProcessingOrder.Independent, label: t('calc.processingOrders.independent') },
+  { value: ProcessingOrder.DryingAfterCleaning, label: t('calc.processingOrders.drying_after_cleaning') },
+  { value: ProcessingOrder.CleaningAfterDrying, label: t('calc.processingOrders.cleaning_after_drying') },
+]);
+
+const tonnePercentMethodOptions = computed(() => [
+  { value: TonnePercentMethod.Deviation, label: t('calc.tonnePercentMethods.deviation') },
+  { value: TonnePercentMethod.Duval, label: t('calc.tonnePercentMethods.duval') },
+  { value: TonnePercentMethod.DeviationWithDuvalWriteoff, label: t('calc.tonnePercentMethods.deviation_with_duval_writeoff') },
+]);
+
+const storageBasisOptions = computed(() => [
+  { value: StorageBasis.CreditedWeight, label: t('calc.storageBases.credited_weight') },
+  { value: StorageBasis.PhysicalWeight, label: t('calc.storageBases.physical_weight') },
+  { value: StorageBasis.PhysicalMinusDrying, label: t('calc.storageBases.physical_minus_drying') },
+]);
+
+const grainInWasteError = ref('');
+
 function onGrainInWasteChange(e: Event) {
-  const val = parseFloat((e.target as HTMLInputElement).value);
-  if (!isNaN(val) && val >= 0 && val <= 2) {
-    settings.setGrainInWastePercent(val);
-  } else {
+  const raw = (e.target as HTMLInputElement).value;
+  const val = parseFloat(raw.replace(',', '.'));
+  grainInWasteError.value = '';
+  if (isNaN(val) || val < 0 || val > 2) {
+    grainInWasteError.value = t('settings.grainInWasteRangeError');
     (e.target as HTMLInputElement).value = String(settings.grainInWastePercent);
+    return;
   }
+  settings.setGrainInWastePercent(val);
 }
 
 async function restorePurchases() {
@@ -79,58 +124,135 @@ async function restorePurchases() {
   <div class="settings-view">
     <h2>{{ t('settings.title') }}</h2>
 
-    <SectionCard>
-      <AppSelect
-        :model-value="settings.country"
-        :label="t('settings.country')"
-        :options="countryOptions"
-        @update:model-value="settings.setCountry($event as CountryCode)"
-      />
+    <!-- General -->
+    <div class="section-title">{{ t('settings.general') || 'General' }}</div>
+    <div class="card">
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.country') }}</span>
+        <AppSelect
+          :model-value="settings.country"
+          :options="countryOptions"
+          compact
+          @update:model-value="settings.setCountry($event as CountryCode)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.language') }}</span>
+        <AppSelect
+          :model-value="settings.language"
+          :options="languageOptions"
+          compact
+          @update:model-value="settings.setLanguage($event as SupportedLocale)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.theme') }}</span>
+        <AppSelect
+          :model-value="settings.theme"
+          :options="themeOptions"
+          compact
+          @update:model-value="settings.setTheme($event as ThemeMode)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.weightUnit') }}</span>
+        <AppSelect
+          :model-value="settings.weightUnit"
+          :options="weightUnitOptions"
+          compact
+          @update:model-value="settings.setWeightUnit($event as WeightUnit)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.currency') }}</span>
+        <AppSelect
+          :model-value="settings.currency"
+          :options="currencyOptions"
+          compact
+          @update:model-value="settings.setCurrency($event as CurrencySetting)"
+        />
+      </div>
+    </div>
 
-      <AppSelect
-        :model-value="settings.language"
-        :label="t('settings.language')"
-        :options="languageOptions"
-        @update:model-value="settings.setLanguage($event as SupportedLocale)"
-      />
-
-      <AppSelect
-        :model-value="settings.theme"
-        :label="t('settings.theme')"
-        :options="themeOptions"
-        @update:model-value="settings.setTheme($event as ThemeMode)"
-      />
-
-      <AppSelect
-        :model-value="settings.weightUnit"
-        :label="t('settings.weightUnit')"
-        :options="weightUnitOptions"
-        @update:model-value="settings.setWeightUnit($event as WeightUnit)"
-      />
-
-      <AppSelect
-        :model-value="settings.currency"
-        :label="t('settings.currency')"
-        :options="currencyOptions"
-        @update:model-value="settings.setCurrency($event as CurrencySetting)"
-      />
-
-      <AppSelect
-        :model-value="settings.defaultGrainPriceType"
-        :label="t('settings.defaultGrainPriceType')"
-        :options="grainPriceTypeOptions"
-        @update:model-value="settings.setDefaultGrainPriceType($event as GrainPriceType)"
-      />
-
-      <AppSelect
-        :model-value="settings.valuationMethod"
-        :label="t('settings.valuationMethod')"
-        :options="valuationMethodOptions"
-        @update:model-value="settings.setValuationMethod($event as ValuationMethod)"
-      />
-
-      <div class="toggle-row">
-        <label class="toggle-label">{{ t('settings.autoUpdateCulturePrices') }}</label>
+    <!-- Calculation -->
+    <div class="section-title">{{ t('settings.calculation') || 'Calculation' }}</div>
+    <div class="card">
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.defaultGrainPriceType') }}</span>
+        <AppSelect
+          :model-value="settings.defaultGrainPriceType"
+          :options="grainPriceTypeOptions"
+          compact
+          @update:model-value="settings.setDefaultGrainPriceType($event as GrainPriceType)"
+        />
+      </div>
+      <div class="hint">{{ t('settings.defaultGrainPriceTypeHint') }}</div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.defaultProcessingOrder') }}</span>
+        <AppSelect
+          :model-value="settings.defaultProcessingOrder"
+          :options="processingOrderOptions"
+          compact
+          @update:model-value="settings.setDefaultProcessingOrder($event as ProcessingOrder)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.defaultTonnePercentMethod') }}</span>
+        <AppSelect
+          :model-value="settings.defaultTonnePercentMethod"
+          :options="tonnePercentMethodOptions"
+          compact
+          @update:model-value="settings.setDefaultTonnePercentMethod($event as TonnePercentMethod)"
+        />
+      </div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.defaultStorageBasis') }}</span>
+        <AppSelect
+          :model-value="settings.defaultStorageBasis"
+          :options="storageBasisOptions"
+          compact
+          @update:model-value="settings.setDefaultStorageBasis($event as StorageBasis)"
+        />
+      </div>
+      <div class="hint">{{ t('settings.defaultProcessingHint') }}</div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.valuationMethod') }}</span>
+        <AppSelect
+          :model-value="settings.valuationMethod"
+          :options="valuationMethodOptions"
+          compact
+          @update:model-value="settings.setValuationMethod($event as ValuationMethod)"
+        />
+      </div>
+      <div class="hint">{{ t('settings.valuationMethodHint') }}</div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.grainInWaste') }}</span>
+        <input
+          type="number"
+          class="compact-input"
+          :class="{ 'compact-input--error': grainInWasteError }"
+          :value="settings.grainInWastePercent"
+          min="0"
+          max="2"
+          step="0.1"
+          @focus="($event.target as HTMLInputElement).select()"
+          @change="onGrainInWasteChange"
+        />
+      </div>
+      <div v-if="grainInWasteError" class="hint hint--error">{{ grainInWasteError }}</div>
+      <div class="hint">{{ t('settings.grainInWasteHint') }}</div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.autoUpdateCulturePrices') }}</span>
         <label class="toggle-switch">
           <input
             type="checkbox"
@@ -140,39 +262,30 @@ async function restorePurchases() {
           <span class="toggle-slider" />
         </label>
       </div>
-      <div class="grain-waste-hint">{{ t('settings.autoUpdateCulturePricesHint') }}</div>
+      <div class="hint">{{ t('settings.autoUpdateCulturePricesHint') }}</div>
+    </div>
 
-      <div class="grain-waste-row">
-        <label class="grain-waste-label">{{ t('settings.grainInWaste') }}</label>
-        <input
-          type="number"
-          class="grain-waste-input"
-          :value="settings.grainInWastePercent"
-          min="0"
-          max="2"
-          step="0.1"
-          @change="onGrainInWasteChange"
-        />
+    <!-- Data -->
+    <div class="section-title">{{ t('settings.data') || 'Data' }}</div>
+    <div class="card">
+      <div class="nav-row" @click="router.push('/elevators')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
+        <span>{{ t('elevators.title') }}</span>
+        <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
       </div>
-      <div class="grain-waste-hint">{{ t('settings.grainInWasteHint') }}</div>
-    </SectionCard>
-
-    <!-- Data management -->
-    <SectionCard>
-      <button class="btn btn-secondary btn-block settings-nav-btn" @click="router.push('/elevators')">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
-        {{ t('elevators.title') }}
-      </button>
-      <button class="btn btn-secondary btn-block settings-nav-btn" @click="router.push('/cultures')">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2L12 22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
-        {{ t('cultures.title') }}
-      </button>
-    </SectionCard>
+      <div class="divider" />
+      <div class="nav-row" @click="router.push('/cultures')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round"><path d="M12 2L12 22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        <span>{{ t('cultures.title') }}</span>
+        <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+      </div>
+    </div>
 
     <!-- Subscription -->
-    <SectionCard :title="t('settings.subscription')">
-      <div class="subscription-row">
-        <span>{{ t('settings.plan') }}</span>
+    <div class="section-title">{{ t('settings.subscription') }}</div>
+    <div class="card">
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.plan') }}</span>
         <span class="plan-badge" :class="paywall.isTrial.value ? 'trial' : paywall.isPro.value ? 'pro' : 'free'">
           {{ paywall.isTrial.value ? t('settings.trialBadge') : paywall.isPro.value ? 'PRO' : 'FREE' }}
         </span>
@@ -182,170 +295,152 @@ async function restorePurchases() {
       </div>
       <button
         v-if="!paywall.isPro.value"
-        class="btn btn-primary btn-block"
+        class="btn btn-primary"
         @click="router.push('/subscribe')"
       >
         {{ t('settings.upgradePro') }}
       </button>
-      <!-- Required by Apple App Store -->
       <button
-        class="btn btn-secondary btn-block"
+        class="btn btn-ghost"
         :disabled="restoreStatus === 'loading'"
         @click="restorePurchases"
       >
         {{ restoreStatus === 'loading' ? '...' : t('settings.restorePurchases') }}
       </button>
-      <div v-if="restoreStatus === 'success'" class="status-msg success">
-        {{ t('common.success') }}
-      </div>
-      <div v-if="restoreStatus === 'not_found'" class="status-msg">
-        {{ t('settings.noSubscription') }}
-      </div>
-    </SectionCard>
+      <div v-if="restoreStatus === 'success'" class="status-msg success">{{ t('common.success') }}</div>
+      <div v-if="restoreStatus === 'not_found'" class="status-msg">{{ t('settings.noSubscription') }}</div>
+    </div>
 
-    <SectionCard>
-      <div class="about-block">
-        <img src="/icons/icon-192.png" alt="GrainCheck" class="about-logo" />
-        <div class="about-name">GrainCheck</div>
-        <div class="about-tagline">{{ t('app.tagline') }}</div>
-        <div class="about-version">v1.0.0</div>
+    <!-- Hidden debug: paywall mode switcher (5 taps on version) -->
+    <div v-if="showDebugPaywall" class="card" style="margin-top: 12px;">
+      <div class="setting-row">
+        <span class="setting-label">Paywall Mode</span>
+        <span class="plan-badge" :class="paywall.isTrial.value ? 'trial' : paywall.isPro.value ? 'pro' : 'free'">
+          {{ paywall.isTrial.value ? 'TRIAL' : paywall.isPro.value ? 'PRO' : 'FREE' }}
+        </span>
       </div>
-      <div class="about-row">
-        <a href="https://graincheck.app/privacy" target="_blank" class="link">{{ t('settings.privacy') }}</a>
+      <div style="display: flex; gap: 8px; padding: 8px 0;">
+        <button class="btn btn-ghost" @click="setDevTier('free')">FREE</button>
+        <button class="btn btn-ghost" @click="setDevTier('trial')">TRIAL</button>
+        <button class="btn btn-ghost" @click="setDevTier('pro')">PRO</button>
       </div>
-    </SectionCard>
+    </div>
+
+    <!-- About -->
+    <div class="about">
+      <img src="/icons/playstore-512_2.png" alt="GrainCheck" class="about-logo" />
+      <div class="about-name">GrainCheck</div>
+      <div class="about-tagline">{{ t('app.tagline') }}</div>
+      <div class="about-version" @click="onVersionTap">v1.1.0</div>
+      <a href="https://graincheck.app/privacy" target="_blank" class="about-link">{{ t('settings.privacy') }}</a>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .settings-view {
   padding: 12px;
-  padding-bottom: 60px;
+  padding-bottom: 80px;
 }
 h2 {
   font-size: 20px;
   margin: 0 0 10px 0;
 }
-.about-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 8px 0;
-}
-.about-logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 16px;
-  margin-bottom: 10px;
-}
-.about-name {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-.about-tagline {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin-top: 2px;
-}
-.about-version {
+
+/* Section titles */
+.section-title {
   font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
   color: var(--color-text-secondary);
-  background: var(--color-secondary-bg);
-  padding: 2px 10px;
-  border-radius: 6px;
-  margin-top: 8px;
+  padding: 0 4px;
+  margin: 12px 0 4px;
 }
-.about-row {
-  display: flex;
-  justify-content: center;
-  padding: 8px 0;
-  font-size: 14px;
+.section-title:first-of-type {
+  margin-top: 0;
 }
-.link {
-  color: var(--color-primary);
-  text-decoration: none;
+
+/* Cards */
+.card {
+  background: var(--color-card-bg);
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  padding: 0 14px;
+  overflow: hidden;
 }
-.subscription-row {
+.divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: 0 -14px;
+}
+
+/* Setting rows */
+.setting-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  gap: 12px;
 }
-.plan-badge {
-  padding: 4px 12px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-.plan-badge.free {
-  background: var(--color-secondary-bg);
-  color: var(--color-text-secondary);
-}
-.plan-badge.pro {
-  background: var(--color-primary-alpha);
-  color: var(--color-primary);
-}
-.plan-badge.trial {
-  background: #fff3e0;
-  color: #e65100;
-}
-.trial-info {
-  font-size: 13px;
-  color: #e65100;
-  margin-bottom: 12px;
-}
-.btn {
-  padding: 12px;
-  border: none;
-  border-radius: 8px;
+.setting-label {
   font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  width: 100%;
+  color: var(--color-text);
+  flex-shrink: 1;
 }
-.btn-block {
-  display: block;
-  margin-bottom: 8px;
-}
-.settings-nav-btn {
+
+/* Navigation rows */
+.nav-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.btn-primary {
-  background: var(--color-primary);
-  color: white;
+.nav-row:active {
+  opacity: 0.6;
 }
-.btn-secondary {
-  background: var(--color-secondary-bg);
+.nav-row span {
+  flex: 1;
+  font-size: 15px;
   color: var(--color-text);
 }
-.btn:disabled {
+.chevron {
+  color: var(--color-text-secondary);
   opacity: 0.5;
 }
-.status-msg {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  text-align: center;
-  padding: 4px;
-}
-.status-msg.success {
-  color: var(--color-primary);
-}
-.toggle-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 0;
-}
-.toggle-label {
+
+/* Compact input */
+.compact-input {
+  width: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
   font-size: 15px;
+  text-align: center;
+  background: var(--color-input-bg);
   color: var(--color-text);
+  -webkit-appearance: none;
 }
+
+/* Hint */
+.hint {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  padding: 2px 0 8px;
+}
+.hint--error {
+  color: var(--color-error, #d32f2f);
+  padding-bottom: 2px;
+}
+.compact-input--error {
+  border-color: var(--color-error, #d32f2f);
+}
+
+/* Toggle */
 .toggle-switch {
   position: relative;
   display: inline-block;
@@ -383,30 +478,102 @@ h2 {
 .toggle-switch input:checked + .toggle-slider::before {
   transform: translateX(20px);
 }
-.grain-waste-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 0;
-}
-.grain-waste-label {
+
+/* Buttons */
+.btn {
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 10px;
   font-size: 15px;
-  color: var(--color-text);
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 8px;
+  -webkit-tap-highlight-color: transparent;
 }
-.grain-waste-input {
-  width: 72px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  font-size: 15px;
-  text-align: center;
-  background: var(--color-card-bg);
-  color: var(--color-text);
+.btn-primary {
+  background: var(--color-primary);
+  color: white;
 }
-.grain-waste-hint {
-  font-size: 12px;
+.btn-ghost {
+  background: none;
   color: var(--color-text-secondary);
-  margin-top: -2px;
-  padding-bottom: 4px;
+  font-weight: 500;
+  padding: 8px;
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+
+/* Plan badge */
+.plan-badge {
+  padding: 3px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.plan-badge.free {
+  background: var(--color-secondary-bg);
+  color: var(--color-text-secondary);
+}
+.plan-badge.pro {
+  background: var(--color-primary-alpha);
+  color: var(--color-primary);
+}
+.plan-badge.trial {
+  background: #fff3e0;
+  color: #e65100;
+}
+.trial-info {
+  font-size: 13px;
+  color: #e65100;
+}
+
+/* Status */
+.status-msg {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  text-align: center;
+  padding: 4px;
+}
+.status-msg.success {
+  color: var(--color-primary);
+}
+
+/* About */
+.about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 0 8px;
+}
+.about-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  margin-bottom: 8px;
+}
+.about-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+.about-tagline {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+.about-version {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  margin-top: 6px;
+}
+.about-link {
+  font-size: 13px;
+  color: var(--color-primary);
+  text-decoration: none;
+  margin-top: 8px;
 }
 </style>

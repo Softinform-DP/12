@@ -9,6 +9,7 @@ import { useToast } from '../composables/useToast';
 import AppSelect from '../components/AppSelect.vue';
 import SwipeItem from '../components/SwipeItem.vue';
 import PriceSparkline from '../components/PriceSparkline.vue';
+import { GrainPriceType } from '../../domain/interfaces/types';
 import type { Culture } from '../../domain/interfaces/types';
 
 const { t } = useI18n();
@@ -38,6 +39,8 @@ const selectedElevator = computed(() =>
 const orderedCultures = computed(() => {
   const order = settings.cultureOrder;
   const hidden = new Set(settings.hiddenCultureIds);
+  // Also exclude cultures hidden in the selected elevator
+  const elevatorExcluded = new Set(selectedElevator.value?.excludedCultureIds ?? []);
   const all = [...cultureStore.cultures];
 
   // Sort by order array (cultures not in order go to the end)
@@ -50,8 +53,8 @@ const orderedCultures = computed(() => {
     return 0;
   });
 
-  const visible = all.filter(c => !hidden.has(c.id));
-  const hiddenList = all.filter(c => hidden.has(c.id));
+  const visible = all.filter(c => !hidden.has(c.id) && !elevatorExcluded.has(c.id));
+  const hiddenList = all.filter(c => hidden.has(c.id) || elevatorExcluded.has(c.id));
   return { visible, hidden: hiddenList };
 });
 
@@ -207,6 +210,11 @@ const showHidden = ref(false);
   <div class="prices-view">
     <h2>{{ t('nav.prices') }}</h2>
 
+    <div class="price-type-indicator">
+      <span class="price-type-label">{{ t('prices.priceType') }}:</span>
+      <span class="price-type-value">{{ settings.defaultGrainPriceType === GrainPriceType.CreditedWeight ? t('calc.grainPriceTypes.credited_weight') : t('calc.grainPriceTypes.physical_weight') }}</span>
+    </div>
+
     <AppSelect
       v-model="selectedElevatorId"
       :label="t('history.elevator')"
@@ -354,6 +362,25 @@ const showHidden = ref(false);
 h2 {
   font-size: 20px;
   margin: 0 0 10px;
+}
+.price-type-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: var(--color-card-bg);
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+}
+.price-type-label {
+  color: var(--color-text-secondary);
+}
+.price-type-value {
+  font-weight: 600;
+  color: var(--color-primary);
 }
 .empty-state {
   text-align: center;

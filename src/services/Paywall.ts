@@ -125,12 +125,18 @@ class PaywallService {
     this._loaded = true;
   }
 
-  /** Sync subscription status with native store */
+  /** Sync subscription status with native store (with 3s timeout to prevent app hang) */
   private async syncWithStore(): Promise<boolean> {
     const plugin = await getNativePurchases();
     if (!plugin) return false;
     try {
-      const { activeSubscriptions } = await plugin.getActiveSubscriptions();
+      const timeout = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('timeout')), 3000)
+      );
+      const { activeSubscriptions } = await Promise.race([
+        plugin.getActiveSubscriptions(),
+        timeout,
+      ]);
       if (activeSubscriptions && activeSubscriptions.length > 0) {
         const sub = activeSubscriptions[0];
         this._tier.value = 'pro';

@@ -24,9 +24,9 @@ export const useCalculatorStore = defineStore('calculator', () => {
   const baseMixin = ref<number | null>(null);
   const inputWeight = ref<number | null>(null);
   const storageTime = ref<number>(0);
-  const processingOrder = ref<ProcessingOrder>(ProcessingOrder.Independent);
-  const tonnePercentMethod = ref<TonnePercentMethod>(TonnePercentMethod.Duval);
-  const storageBasis = ref<StorageBasis>(StorageBasis.CreditedWeight);
+  const processingOrder = ref<ProcessingOrder>(settingsStore.defaultProcessingOrder as ProcessingOrder);
+  const tonnePercentMethod = ref<TonnePercentMethod>(settingsStore.defaultTonnePercentMethod as TonnePercentMethod);
+  const storageBasis = ref<StorageBasis>(settingsStore.defaultStorageBasis as StorageBasis);
   const loadingRate = ref<number>(0);
   const dryingRate = ref<number>(0);
   const cleaningRate = ref<number>(0);
@@ -446,9 +446,9 @@ export const useCalculatorStore = defineStore('calculator', () => {
     baseMixin.value = null;
     inputWeight.value = null;
     storageTime.value = 0;
-    processingOrder.value = ProcessingOrder.Independent;
-    tonnePercentMethod.value = TonnePercentMethod.Duval;
-    storageBasis.value = StorageBasis.CreditedWeight;
+    processingOrder.value = settingsStore.defaultProcessingOrder as ProcessingOrder;
+    tonnePercentMethod.value = settingsStore.defaultTonnePercentMethod as TonnePercentMethod;
+    storageBasis.value = settingsStore.defaultStorageBasis as StorageBasis;
     loadingRate.value = 0;
     dryingRate.value = 0;
     cleaningRate.value = 0;

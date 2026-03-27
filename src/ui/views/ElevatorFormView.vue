@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed, nextTick, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { useElevatorStore } from '../stores/useElevatorStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useCultureStore } from '../stores/useCultureStore';
@@ -228,12 +228,9 @@ onMounted(async () => {
   }
 });
 
-async function submit() {
-  if (!isFormValid.value) return;
+const _submitted = ref(false);
 
-  saving.value = true;
-  error.value = null;
-
+function buildPayload() {
   // Build culturePrices — only include cultures that have a price set
   const cp: Record<string, number> = {};
   for (const [cId, price] of Object.entries(culturePrices)) {
@@ -254,7 +251,7 @@ async function submit() {
     }
   }
 
-  const payload = {
+  return {
     name: form.name.trim(),
     country: settings.country,
     baseHumidity: form.baseHumidity ?? 0,
@@ -288,6 +285,15 @@ async function submit() {
     autoUpdateRates: form.autoUpdateRates,
     autoUpdatePrices: form.autoUpdatePrices,
   };
+}
+
+async function submit() {
+  if (!isFormValid.value) return;
+
+  saving.value = true;
+  error.value = null;
+
+  const payload = buildPayload();
 
   try {
     if (isEditing.value) {
@@ -295,6 +301,7 @@ async function submit() {
     } else {
       await store.save(payload);
     }
+    _submitted.value = true;
     toast.show(t('common.saved'), 'success');
     router.push('/elevators');
   } catch (e) {
@@ -391,6 +398,20 @@ async function cancel() {
   }
   router.push('/elevators');
 }
+
+// Auto-save when navigating away from edit page (e.g. back button)
+onBeforeRouteLeave(async (_to, _from, next) => {
+  if (isEditing.value && isFormValid.value && !saving.value && !_submitted.value) {
+    _submitted.value = true;
+    saving.value = true;
+    try {
+      const payload = buildPayload();
+      await store.update(editId.value!, payload);
+    } catch { /* ignore — best-effort save */ }
+    saving.value = false;
+  }
+  next();
+});
 </script>
 
 <template>
@@ -405,13 +426,13 @@ async function cancel() {
 
     <template v-else>
       <!-- Elevator name — inline edit -->
-      <div class="elevator-name-row" v-if="form.name.trim()" @click="editingName = true">
+      <div class="elevator-name-row" v-if="isEditing && !editingName && form.name.trim()" @click="editingName = true">
         <h3 class="elevator-name-display">{{ form.name }}</h3>
         <svg class="elevator-name-edit-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
         </svg>
       </div>
-      <div v-if="editingName || !form.name.trim()" class="elevator-name-input-row">
+      <div v-if="!isEditing || editingName || !form.name.trim()" class="elevator-name-input-row">
         <input
           ref="nameInputRef"
           v-model="form.name"
@@ -419,8 +440,8 @@ async function cancel() {
           class="form-input"
           :placeholder="t('elevators.name')"
           required
-          @keydown.enter="form.name.trim() && (editingName = false)"
-          @blur="form.name.trim() && (editingName = false)"
+          @keydown.enter="isEditing && form.name.trim() && (editingName = false)"
+          @blur="isEditing && form.name.trim() && (editingName = false)"
         />
       </div>
 
@@ -468,8 +489,8 @@ async function cancel() {
           </div>
           <!-- Row 2: base indicators as text -->
           <div class="ec-base-info">
-            <span>{{ t('calc.baseHumidity') }}: {{ getBaseH(culture) || '—' }}%</span>
-            <span>{{ t('calc.baseMixin') }}: {{ getBaseM(culture) || '—' }}%</span>
+            <span>{{ t('calc.baseHumidity') }}: {{ getBaseH(culture) || '—' }}</span>
+            <span>{{ t('calc.baseMixin') }}: {{ getBaseM(culture) || '—' }}</span>
             <button class="ec-edit-link" @click.stop="startEditBase(culture)">{{ t('common.edit') }}</button>
           </div>
           <!-- Inline base edit form -->
@@ -750,6 +771,11 @@ async function cancel() {
 .actions {
   display: flex;
   gap: 12px;
+  position: sticky;
+  bottom: 0;
+  background: var(--color-bg);
+  padding: 12px 0;
+  z-index: 10;
 }
 .btn {
   flex: 1;

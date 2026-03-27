@@ -857,6 +857,7 @@ async function shareResult() {
           :label="t('calc.creditedWeight')"
           :value="fmtWeight(calc.result.creditedWeight)"
           :highlight="true"
+          :clickable="true"
           class="clickable-row"
           @click.native="openBreakdown()"
         />
@@ -864,6 +865,7 @@ async function shareResult() {
           v-if="calc.result.weightLoss > 0"
           :label="t('calc.weightLoss')"
           :value="`${fmtWeight(calc.result.weightLoss)} (${calc.result.weightLossPercent}%)`"
+          :clickable="true"
           class="clickable-row"
           @click.native="openBreakdown()"
         />

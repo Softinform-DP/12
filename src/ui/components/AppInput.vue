@@ -157,7 +157,7 @@ defineExpose({ focus: () => inputRef.value?.focus() });
         :class="{ 'form-input--has-suffix': !!suffix }"
         :inputmode="decDigits === 0 ? 'numeric' : 'decimal'"
         @input="inputValue = ($event.target as HTMLInputElement).value"
-        @focus="focused = true"
+        @focus="focused = true; ($event.target as HTMLInputElement).select()"
         @blur="focused = false"
         @keydown.enter.prevent="onEnter"
       />
