@@ -26,6 +26,7 @@ dist-ssr
 # Android / Capacitor
 *.keystore
 *.jks
+android/Keys/
 android/app/build/
 android/.gradle/
 android/local.properties

@@ -5,7 +5,7 @@ Use it as a reference when filling out the form.
 
 ## Does your app collect or share any of the required user data types?
 
-**No.**
+**No.** (Purchase data is handled entirely by Google Play, not by the app.)
 
 ## Data collection and sharing
 
@@ -19,7 +19,7 @@ Use it as a reference when filling out the form.
 
 - Location: No
 - Personal info (name, email, etc.): No
-- Financial info: No
+- Financial info: No (payments handled by Google Play / Apple)
 - Health info: No
 - Messages: No
 - Photos/videos: No
@@ -29,7 +29,7 @@ Use it as a reference when filling out the form.
 - Contacts: No
 - App activity: No (no analytics)
 - Web browsing: No
-- App info and performance: No (no crash reporting in MVP)
+- App info and performance: No (no crash reporting)
 - Device or other IDs: No
 
 ## Data handling
@@ -40,6 +40,10 @@ Use it as a reference when filling out the form.
 | Can users request data deletion? | N/A (all data is local, user controls it) |
 | Is data processing by a third party? | No |
 
+## In-App Purchases
+
+The app uses Google Play Billing (Android) and Apple StoreKit (iOS) for subscription management. All payment processing is handled by the platform. The app only stores the subscription status locally (tier, expiry date).
+
 ## Security
 
 All data is stored locally on the device using platform-native key-value storage
@@ -48,4 +52,4 @@ transmitted to any server.
 
 ## Privacy Policy URL
 
-`https://graincheck.app/privacy` (to be hosted — use privacy-policy.html from the repo)
+`https://graincheck.app/privacy`

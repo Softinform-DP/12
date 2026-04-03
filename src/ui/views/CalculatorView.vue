@@ -39,8 +39,12 @@ onMounted(async () => {
   const persisted = await calc.loadPersistedState();
 
   // Restore elevator with current data (rates may have changed)
-  if (persisted.elevatorId) {
-    const elevator = elevatorStore.elevators.find(e => e.id === persisted.elevatorId);
+  // Priority: persisted > default from settings > auto-select single elevator
+  const elevatorId = persisted.elevatorId
+    ?? (settings.defaultElevatorId && elevatorStore.elevators.some(e => e.id === settings.defaultElevatorId) ? settings.defaultElevatorId : null)
+    ?? (elevatorStore.elevators.length === 1 ? elevatorStore.elevators[0].id : null);
+  if (elevatorId) {
+    const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
     if (elevator) {
       if (elevator.country && elevator.country !== settings.country) {
         settings.setCountry(elevator.country);
@@ -56,8 +60,8 @@ onMounted(async () => {
       const price = getCulturePrice(culture);
       const bi0 = getCultureBaseIndicators(culture);
       calc.selectCulture(culture.name, price, bi0.baseHumidity, bi0.baseMixin);
-      if (persisted.elevatorId) {
-        const elevator = elevatorStore.elevators.find(e => e.id === persisted.elevatorId);
+      if (elevatorId) {
+        const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
         if (elevator) applyCultureRatesForElevator(elevator, culture.id);
       }
     }
@@ -113,9 +117,12 @@ async function closePriceEditor() {
 }
 
 const elevatorOptions = computed(() => [
-  { value: '', label: t('history.elevator') },
   ...elevatorStore.elevators.map(e => ({ value: e.id, label: e.name })),
 ]);
+
+function clearElevator() {
+  onElevatorChange('');
+}
 
 function onElevatorChange(id: string) {
   if (!id) {
@@ -132,7 +139,7 @@ function onElevatorChange(id: string) {
     }
     calc.loadFromElevator(elevator);
     // Auto-select default culture if set
-    if (elevator.defaultCultureId && !calc.selectedCultureName) {
+    if (elevator.defaultCultureId) {
       const defaultCulture = cultureStore.cultures.find(c => c.id === elevator.defaultCultureId);
       if (defaultCulture) {
         const price = getCulturePrice(defaultCulture);
@@ -195,7 +202,6 @@ const cultureOptions = computed(() => {
   const excluded = new Set(elevator?.excludedCultureIds ?? []);
   const cultures = excluded.size > 0 ? cultureStore.cultures.filter(c => !excluded.has(c.id)) : cultureStore.cultures;
   return [
-    { value: '', label: t('calc.culture') },
     ...cultures.map(c => {
       const price = getCulturePrice(c);
       return { value: c.id, label: `${c.name} — ${nf.formatMoney(price)} (${priceTypeShortLabel.value.toLowerCase()})` };
@@ -264,12 +270,6 @@ const storageBasisOptions = computed(() => [
   { value: StorageBasis.PhysicalWeight, label: t('calc.storageBases.physical_weight') },
   { value: StorageBasis.PhysicalMinusDrying, label: t('calc.storageBases.physical_minus_drying') },
 ]);
-
-const currentPriceUnitLabel = computed(() => {
-  return calc.grainPriceType === GrainPriceType.PhysicalWeight
-    ? t('calc.grainPriceTypes.physical_weight')
-    : t('calc.grainPriceTypes.credited_weight');
-});
 
 const presetOptions = computed(() => [
   { value: ServicePreset.FieldSale, label: t('calc.presets.fieldSale') },
@@ -486,21 +486,26 @@ function buildPresetAnalyses(): PresetAnalysis[] | undefined {
   return computeAllPresetAnalyses(calc.buildInput(), calc.result);
 }
 
-function printPdf() {
+async function printPdf() {
   if (!calc.result) return;
   if (!paywall.canExport()) {
     toast.show(t('settings.exportLimit'), 'info');
     return;
   }
-  pdfExport.generate(
-    calc.buildInput(),
-    calc.result,
-    calc.selectedElevatorName,
-    settings.language,
-    nf.currencySymbol.value,
-    calc.selectedCultureName,
-    buildPresetAnalyses(),
-  );
+  try {
+    await pdfExport.generate(
+      calc.buildInput(),
+      calc.result,
+      calc.selectedElevatorName,
+      settings.language,
+      nf.currencySymbol.value,
+      calc.selectedCultureName,
+      buildPresetAnalyses(),
+    );
+  } catch (e) {
+    console.error('PDF generation failed:', e);
+    toast.show(String(e), 'error');
+  }
 }
 
 // ─── Note prompt for save/receive ───────────────────────
@@ -633,14 +638,15 @@ async function shareResult() {
     </div>
 
     <!-- Elevator & culture selectors -->
-    <SectionCard class="section-selectors" v-if="elevatorOptions.length > 1 || cultureStore.cultures.length > 0">
-      <div v-if="elevatorOptions.length > 1" class="elevator-select-row">
+    <SectionCard class="section-selectors" v-if="elevatorOptions.length > 0 || cultureStore.cultures.length > 0">
+      <div v-if="elevatorOptions.length > 0" class="elevator-select-row">
         <AppSelect
           class="elevator-select"
           :modelValue="calc.selectedElevatorId ?? ''"
           :label="t('history.elevator')"
           :options="elevatorOptions"
           :hideLabel="true"
+          :placeholder="t('calc.selectElevator')"
           @update:modelValue="onElevatorChange"
         />
         <button
@@ -653,6 +659,15 @@ async function shareResult() {
             <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
           </svg>
         </button>
+        <button
+          v-if="hasElevator"
+          class="elevator-clear-btn"
+          @click="clearElevator"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
       <template v-if="cultureStore.cultures.length > 0">
         <div class="culture-row">
@@ -662,6 +677,7 @@ async function shareResult() {
             :label="t('calc.culture')"
             :options="cultureOptions"
             :hideLabel="true"
+            :placeholder="t('calc.selectCulture')"
             @update:modelValue="onCultureChange"
           />
           <button
@@ -909,7 +925,16 @@ async function shareResult() {
         />
 
         <template v-if="calc.grainPrice > 0">
+          <!-- Input price + Revenue -->
           <div class="breakeven-divider"></div>
+          <ResultRow
+            :label="calc.grainPriceType === 'physical_weight' ? t('calc.pricePerPhysical') : t('calc.pricePerCredited')"
+            :value="fmtMoneyPerTonne(calc.grainPrice)"
+          />
+          <ResultRow
+            :label="t('calc.grossRevenue')"
+            :value="fmtMoney(calc.grossRevenue)"
+          />
           <ResultRow
             :label="t('calc.serviceCostPercent')"
             :value="`${calc.serviceCostPercent}%`"
@@ -917,25 +942,25 @@ async function shareResult() {
           <ResultRow
             :label="t('calc.netRevenue')"
             :value="fmtMoney(calc.netRevenue)"
+            :highlight="true"
           />
 
-          <!-- Prices comparison -->
+          <!-- Prices per weight type -->
           <div class="breakeven-divider"></div>
           <ResultRow
-            :label="t('calc.currentGrainPrice') + ' (' + currentPriceUnitLabel + ')'"
-            :value="fmtMoneyPerTonne(calc.grainPrice)"
-          />
-          <ResultRow
+            v-if="calc.grainPriceType !== 'physical_weight'"
             :label="t('calc.pricePerPhysical')"
-            :value="fmtMoneyPerTonne(calc.adjustedPricePhysical)"
-            :highlight="true"
+            :value="fmtMoneyPerTonne(calc.pricePhysical)"
           />
           <ResultRow
+            v-if="calc.grainPriceType !== 'credited_weight'"
             :label="t('calc.pricePerCredited')"
-            :value="fmtMoneyPerTonne(calc.adjustedPriceCredited)"
-            :highlight="true"
+            :value="fmtMoneyPerTonne(calc.priceCredited)"
           />
+
+          <!-- Storage breakeven (always in credited weight) -->
           <template v-if="calc.storagePriceIncrease > 0">
+            <div class="breakeven-divider"></div>
             <ResultRow
               :label="t('calc.storageBreakevenPrice')"
               :value="fmtMoneyPerTonne(calc.storageBreakevenPrice)"
@@ -962,11 +987,8 @@ async function shareResult() {
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
-          <button class="toolbar-btn" @click="shareResult()" :title="t('common.share')">
+          <button class="toolbar-btn" @click="printPdf()" :title="t('common.share')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-          </button>
-          <button class="toolbar-btn" @click="printPdf()" :title="t('common.pdf')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
           </button>
           <button class="toolbar-btn toolbar-btn--danger" @click="calc.reset()" :title="t('calc.reset')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
@@ -1130,7 +1152,7 @@ async function shareResult() {
   flex-direction: column;
   gap: 0;
   padding: 12px;
-  padding-bottom: 60px;
+  padding-bottom: 100px;
 }
 .hint-banner {
   display: flex;
@@ -1237,6 +1259,26 @@ async function shareResult() {
 }
 .elevator-edit-btn:active {
   background: var(--color-primary-alpha);
+}
+.elevator-clear-btn {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.15s, background 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.elevator-clear-btn:active {
+  opacity: 1;
+  background: var(--color-secondary-bg);
 }
 .culture-row {
   display: flex;

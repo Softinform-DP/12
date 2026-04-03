@@ -23,13 +23,14 @@ async function bootstrap() {
 
   app.mount('#app');
 
-  // Load settings and paywall in parallel after mount
-  const [{ useSettingsStore }, { paywall }] = await Promise.all([
-    import('./ui/stores/useSettingsStore'),
-    import('./services/Paywall'),
-  ]);
+  // Load saved settings (country, language, theme) immediately after mount
+  const { useSettingsStore } = await import('./ui/stores/useSettingsStore');
   const settingsStore = useSettingsStore();
-  await Promise.all([settingsStore.load(), paywall.load()]);
+  await settingsStore.load();
+
+  // Load paywall subscription state
+  const { paywall } = await import('./services/Paywall');
+  await paywall.load();
 
   // Register service worker for offline support
   if ('serviceWorker' in navigator) {
@@ -41,4 +42,12 @@ async function bootstrap() {
 
 bootstrap().catch((err) => {
   errorLogger.captureException(err, { context: 'bootstrap' });
+  // Show error on screen so white screen is diagnosable
+  const el = document.getElementById('app');
+  if (el) {
+    el.innerHTML = `<div style="padding:20px;font-family:sans-serif;color:#d32f2f;">
+      <h3>App failed to start</h3>
+      <pre style="white-space:pre-wrap;font-size:12px;">${err?.message || err}\n${err?.stack || ''}</pre>
+    </div>`;
+  }
 });

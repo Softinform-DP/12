@@ -98,11 +98,14 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(() => {
         return caches.match(event.request).then((cached) => {
+          if (cached) return cached;
           // For navigation requests, fall back to cached index.html
           if (event.request.mode === 'navigate') {
-            return cached || caches.match('/index.html');
+            return caches.match('/index.html').then((fallback) =>
+              fallback || new Response('Offline', { status: 503, statusText: 'Offline' })
+            );
           }
-          return cached;
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
         });
       })
   );

@@ -3,9 +3,11 @@ import { computed } from 'vue';
 
 const props = defineProps<{
   modelValue: string;
-  label: string;
+  label?: string;
   options: { value: string; label: string }[];
   hideLabel?: boolean;
+  compact?: boolean;
+  placeholder?: string;
 }>();
 
 const emit = defineEmits<{
@@ -14,7 +16,7 @@ const emit = defineEmits<{
 }>();
 
 const selectId = computed(() =>
-  'sel-' + props.label
+  'sel-' + (props.label || 'select')
     .toLowerCase()
     .replace(/[^a-zа-яёіїєґ0-9]+/gi, '-')
     .replace(/^-+|-+$/g, '') || 'select'
@@ -27,8 +29,8 @@ function onChange(event: Event) {
 </script>
 
 <template>
-  <div class="form-group" :class="{ 'form-group--no-label': hideLabel }">
-    <label v-if="!hideLabel" :for="selectId" class="form-label">{{ label }}</label>
+  <div class="form-group" :class="{ 'form-group--no-label': hideLabel || compact, 'form-group--compact': compact }">
+    <label v-if="!hideLabel && !compact && label" :for="selectId" class="form-label">{{ label }}</label>
     <select
       :id="selectId"
       :value="modelValue"
@@ -36,6 +38,7 @@ function onChange(event: Event) {
       :class="{ 'form-select--placeholder': !modelValue }"
       @change="onChange"
     >
+      <option v-if="placeholder" value="" disabled hidden>{{ placeholder }}</option>
       <option
         v-for="opt in options"
         :key="opt.value"
@@ -80,6 +83,22 @@ function onChange(event: Event) {
 }
 .form-group--no-label {
   margin-bottom: 4px;
+}
+.form-group--compact {
+  margin-bottom: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.form-group--compact .form-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 10px;
+  font-size: 14px;
+  border-radius: 8px;
+  background-position: right 8px center;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 .form-select--placeholder {
   color: var(--color-text-secondary);

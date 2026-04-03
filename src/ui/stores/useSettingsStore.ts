@@ -20,6 +20,7 @@ interface AppSettings {
   currency?: CurrencySetting;
   defaultGrainPriceType?: GrainPriceType;
   defaultCultureId?: string;
+  defaultElevatorId?: string;
   valuationMethod?: ValuationMethod;
   grainInWastePercent?: number;
   defaultProcessingOrder?: ProcessingOrder;
@@ -40,6 +41,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const currency = ref<CurrencySetting>('auto');
   const defaultGrainPriceType = ref<GrainPriceType>(GrainPriceType.CreditedWeight);
   const defaultCultureId = ref<string>('');
+  const defaultElevatorId = ref<string>('');
   const valuationMethod = ref<ValuationMethod>('weighted_average');
   const grainInWastePercent = ref<number>(0);
   const defaultProcessingOrder = ref<ProcessingOrder>(ProcessingOrder.Independent);
@@ -75,6 +77,9 @@ export const useSettingsStore = defineStore('settings', () => {
         }
         if (parsed.defaultCultureId) {
           defaultCultureId.value = parsed.defaultCultureId;
+        }
+        if (parsed.defaultElevatorId !== undefined) {
+          defaultElevatorId.value = parsed.defaultElevatorId;
         }
         if (parsed.valuationMethod && ['fifo', 'weighted_average'].includes(parsed.valuationMethod)) {
           valuationMethod.value = parsed.valuationMethod;
@@ -118,6 +123,7 @@ export const useSettingsStore = defineStore('settings', () => {
       currency: currency.value,
       defaultGrainPriceType: defaultGrainPriceType.value,
       defaultCultureId: defaultCultureId.value || undefined,
+      defaultElevatorId: defaultElevatorId.value || undefined,
       valuationMethod: valuationMethod.value,
       grainInWastePercent: grainInWastePercent.value,
       defaultProcessingOrder: defaultProcessingOrder.value,
@@ -166,6 +172,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function setDefaultCultureId(value: string) {
     defaultCultureId.value = value;
+    await save();
+  }
+
+  async function setDefaultElevatorId(value: string) {
+    defaultElevatorId.value = value;
     await save();
   }
 
@@ -238,6 +249,7 @@ export const useSettingsStore = defineStore('settings', () => {
     currency,
     defaultGrainPriceType,
     defaultCultureId,
+    defaultElevatorId,
     valuationMethod,
     grainInWastePercent,
     defaultProcessingOrder,
@@ -255,6 +267,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setCurrency,
     setDefaultGrainPriceType,
     setDefaultCultureId,
+    setDefaultElevatorId,
     setValuationMethod,
     setGrainInWastePercent,
     setDefaultProcessingOrder,

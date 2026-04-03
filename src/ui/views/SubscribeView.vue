@@ -100,6 +100,8 @@ async function restorePurchases() {
       </button>
     </div>
 
+    <div class="trial-note">{{ t('subscribe.trialNote') }}</div>
+
     <button
       class="subscribe-btn"
       :disabled="purchasing"
@@ -228,6 +230,16 @@ async function restorePurchases() {
   color: var(--color-primary);
   margin-top: 6px;
   font-weight: 600;
+}
+.trial-note {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-primary);
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  background: var(--color-primary-alpha);
+  border-radius: 10px;
 }
 .subscribe-btn {
   width: 100%;

@@ -105,9 +105,8 @@ async function deleteElevator(elevator: ElevatorProfile) {
           <div class="elevator-top">
             <div>
               <div class="elevator-name">{{ elevator.name }}</div>
-              <div class="elevator-meta">
-                {{ t('calc.baseHumidity') }}: {{ elevator.baseHumidity }}% |
-                {{ t('calc.baseMixin') }}: {{ elevator.baseMixin }}%
+              <div v-if="elevator.cultureBaseIndicators && Object.keys(elevator.cultureBaseIndicators).length > 0" class="elevator-meta">
+                {{ Object.keys(elevator.cultureBaseIndicators).length }} {{ t('elevators.culturesCount') }}
               </div>
             </div>
           </div>

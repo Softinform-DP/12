@@ -730,7 +730,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 <style scoped>
 .elevator-form-view {
   padding: 12px;
-  padding-bottom: 60px;
+  padding-bottom: 100px;
 }
 .form-header {
   margin-bottom: 10px;

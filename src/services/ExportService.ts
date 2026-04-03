@@ -5,10 +5,11 @@ import { GrainPriceType, SERVICE_PRESET_MAP, ServicePreset } from '../domain/int
 export interface PriceAnalysis {
   selectedServicesCost: number;
   costPerCreditedTonne: number;
-  adjustedPricePhysical: number;
-  adjustedPriceCredited: number;
+  grossRevenue: number;
   netRevenue: number;
   serviceCostPercent: number;
+  priceCredited: number;
+  pricePhysical: number;
   storageBreakevenPrice: number;
   storagePriceIncrease: number;
 }
@@ -48,40 +49,51 @@ export function computePriceAnalysis(
     ? input.inputWeight
     : r.creditedWeight;
 
-  const grossRevenue = w * input.grainPrice;
-  const netBatchRevenue = input.grainPrice > 0 ? grossRevenue - selectedServicesCost : 0;
-  const netRevenue = Math.round(netBatchRevenue * 100) / 100;
-
-  const adjustedPricePhysical = input.inputWeight > 0 && netBatchRevenue !== 0
-    ? Math.round(netBatchRevenue / input.inputWeight * 100) / 100
-    : 0;
-
-  const adjustedPriceCredited = r.creditedWeight > 0 && netBatchRevenue !== 0
-    ? Math.round(netBatchRevenue / r.creditedWeight * 100) / 100
-    : 0;
+  const grossRevenue = input.grainPrice > 0
+    ? Math.round(w * input.grainPrice * 100) / 100 : 0;
+  const netRevenue = grossRevenue > 0
+    ? Math.round((grossRevenue - selectedServicesCost) * 100) / 100 : 0;
 
   const serviceCostPercent = grossRevenue > 0
     ? Math.round(selectedServicesCost / grossRevenue * 10000) / 100
     : 0;
 
+  // Price per credited tonne
+  let priceCredited = 0;
+  if (input.grainPrice > 0 && r.creditedWeight > 0) {
+    priceCredited = input.grainPriceType === GrainPriceType.CreditedWeight
+      ? input.grainPrice
+      : Math.round((input.inputWeight * input.grainPrice + selectedServicesCost) / r.creditedWeight * 100) / 100;
+  }
+
+  // Price per physical tonne
+  let pricePhysical = 0;
+  if (input.grainPrice > 0 && input.inputWeight > 0) {
+    pricePhysical = input.grainPriceType === GrainPriceType.PhysicalWeight
+      ? input.grainPrice
+      : Math.round((r.creditedWeight * input.grainPrice - selectedServicesCost) / input.inputWeight * 100) / 100;
+  }
+
+  // Storage breakeven — always in credited weight
   let storageBreakevenPrice = 0;
   let storagePriceIncrease = 0;
-  if (input.grainPrice > 0 && s.storage) {
+  if (input.grainPrice > 0 && s.storage && r.creditedWeight > 0 && priceCredited > 0) {
     const fieldCosts = r.dryingCost + r.cleaningCost + input.additionalCosts;
     const extraCosts = selectedServicesCost - fieldCosts;
-    if (extraCosts > 0 && w > 0) {
-      storageBreakevenPrice = Math.round((input.grainPrice + extraCosts / w) * 100) / 100;
-      storagePriceIncrease = Math.round((storageBreakevenPrice - input.grainPrice) * 100) / 100;
+    if (extraCosts > 0) {
+      storageBreakevenPrice = Math.round((priceCredited + extraCosts / r.creditedWeight) * 100) / 100;
+      storagePriceIncrease = Math.round((storageBreakevenPrice - priceCredited) * 100) / 100;
     }
   }
 
   return {
     selectedServicesCost,
     costPerCreditedTonne,
-    adjustedPricePhysical,
-    adjustedPriceCredited,
+    grossRevenue,
     netRevenue,
     serviceCostPercent,
+    priceCredited,
+    pricePhysical,
     storageBreakevenPrice,
     storagePriceIncrease,
   };
@@ -165,10 +177,11 @@ export class ExportService {
           `  ▸ ${presetLabel}`,
           `    ${L.selectedServices}: ${fmt(pa.selectedServicesCost)}${cur}`,
           pa.costPerCreditedTonne > 0 && `    ${L.costPerCredited}: ${fmt(pa.costPerCreditedTonne)}${cur}/${L.tonnes}`,
+          pa.grossRevenue > 0 && `    ${L.grossRevenue || 'Gross'}: ${fmt(pa.grossRevenue)}${cur}`,
           pa.serviceCostPercent > 0 && `    ${L.servicePercent}: ${fmt(pa.serviceCostPercent)}%`,
           pa.netRevenue !== 0 && `    ${L.netRevenue}: ${fmt(pa.netRevenue)}${cur}`,
-          pa.adjustedPricePhysical > 0 && `    ${L.pricePhysical}: ${fmt(pa.adjustedPricePhysical)}${cur}/${L.tonnes}`,
-          pa.adjustedPriceCredited > 0 && `    ${L.priceCredited}: ${fmt(pa.adjustedPriceCredited)}${cur}/${L.tonnes}`,
+          pa.pricePhysical > 0 && input.grainPriceType !== GrainPriceType.PhysicalWeight && `    ${L.pricePhysical}: ${fmt(pa.pricePhysical)}${cur}/${L.tonnes}`,
+          pa.priceCredited > 0 && input.grainPriceType !== GrainPriceType.CreditedWeight && `    ${L.priceCredited}: ${fmt(pa.priceCredited)}${cur}/${L.tonnes}`,
           pa.storageBreakevenPrice > 0 && `    ${L.breakeven}: ${fmt(pa.storageBreakevenPrice)}${cur}/${L.tonnes}`,
           pa.storagePriceIncrease > 0 && `    ${L.priceIncrease}: +${fmt(pa.storagePriceIncrease)}${cur}/${L.tonnes}`,
         );
@@ -181,6 +194,17 @@ export class ExportService {
   }
 
   async share(text: string, title: string = 'GrainCheck'): Promise<boolean> {
+    // Try native Capacitor Share first
+    try {
+      const { Capacitor } = await import('@capacitor/core');
+      if (Capacitor.isNativePlatform()) {
+        const { Share } = await import('@capacitor/share');
+        await Share.share({ title, text, dialogTitle: title });
+        return true;
+      }
+    } catch { /* fallback to web */ }
+
+    // Web fallback
     if (navigator.share) {
       try {
         await navigator.share({ title, text });
@@ -240,10 +264,11 @@ export class ExportService {
         selectedServices: 'Обрані послуги',
         costPerCredited: 'На 1 т залікової',
         servicePercent: 'Частка послуг',
+        grossRevenue: 'Валова виручка',
         netRevenue: 'Чиста виручка',
         pricePhysical: 'Ціна за фіз. т',
         priceCredited: 'Ціна за зал. т',
-        breakeven: 'Мін. ціна продажу',
+        breakeven: 'Мін. ціна продажу (зал.)',
         priceIncrease: 'Зростання ціни',
         preset_field_sale: 'З поля',
         preset_storage_sale: 'Зі зберігання',
@@ -278,10 +303,11 @@ export class ExportService {
         selectedServices: 'Выбранные услуги',
         costPerCredited: 'На 1 т зачетного',
         servicePercent: 'Доля услуг',
+        grossRevenue: 'Валовая выручка',
         netRevenue: 'Чистая выручка',
         pricePhysical: 'Цена за физ. т',
         priceCredited: 'Цена за зач. т',
-        breakeven: 'Мин. цена продажи',
+        breakeven: 'Мин. цена продажи (зач.)',
         priceIncrease: 'Рост цены',
         preset_field_sale: 'С поля',
         preset_storage_sale: 'С хранения',
@@ -316,10 +342,11 @@ export class ExportService {
         selectedServices: 'Таңдалған қызметтер',
         costPerCredited: '1 т есептікке',
         servicePercent: 'Қызмет үлесі',
+        grossRevenue: 'Жалпы түсім',
         netRevenue: 'Таза түсім',
         pricePhysical: 'Физ. т бағасы',
         priceCredited: 'Есеп. т бағасы',
-        breakeven: 'Мін. сату бағасы',
+        breakeven: 'Мін. сату бағасы (есеп.)',
         priceIncrease: 'Баға өсуі',
         preset_field_sale: 'Даладан',
         preset_storage_sale: 'Қоймадан',

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useElevatorStore } from '../stores/useElevatorStore';
 import { paywall } from '../../services/Paywall';
 import AppSelect from '../components/AppSelect.vue';
 import { SUPPORTED_LOCALES } from '../../i18n';
@@ -14,6 +15,14 @@ import type { ThemeMode, WeightUnit, CurrencySetting, ValuationMethod } from '..
 const { t } = useI18n();
 const router = useRouter();
 const settings = useSettingsStore();
+const elevatorStore = useElevatorStore();
+
+onMounted(() => elevatorStore.load());
+
+const defaultElevatorOptions = computed(() => [
+  { value: '', label: t('settings.defaultElevatorNone') },
+  ...elevatorStore.elevators.map(e => ({ value: e.id, label: e.name })),
+]);
 const restoreStatus = ref<'idle' | 'loading' | 'success' | 'not_found'>('idle');
 
 // Hidden debug: 5 taps on version number reveals paywall mode switcher
@@ -127,16 +136,7 @@ async function restorePurchases() {
     <!-- General -->
     <div class="section-title">{{ t('settings.general') || 'General' }}</div>
     <div class="card">
-      <div class="setting-row">
-        <span class="setting-label">{{ t('settings.country') }}</span>
-        <AppSelect
-          :model-value="settings.country"
-          :options="countryOptions"
-          compact
-          @update:model-value="settings.setCountry($event as CountryCode)"
-        />
-      </div>
-      <div class="divider" />
+      <!-- Country hidden — only Ukraine implemented -->
       <div class="setting-row">
         <span class="setting-label">{{ t('settings.language') }}</span>
         <AppSelect
@@ -191,6 +191,17 @@ async function restorePurchases() {
         />
       </div>
       <div class="hint">{{ t('settings.defaultGrainPriceTypeHint') }}</div>
+      <div class="divider" />
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.defaultElevator') }}</span>
+        <AppSelect
+          :model-value="settings.defaultElevatorId"
+          :options="defaultElevatorOptions"
+          compact
+          @update:model-value="settings.setDefaultElevatorId($event)"
+        />
+      </div>
+      <div class="hint">{{ t('settings.defaultElevatorHint') }}</div>
       <div class="divider" />
       <div class="setting-row">
         <span class="setting-label">{{ t('settings.defaultProcessingOrder') }}</span>

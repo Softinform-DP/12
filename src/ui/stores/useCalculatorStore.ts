@@ -94,79 +94,87 @@ export const useCalculatorStore = defineStore('calculator', () => {
     return Math.round(selectedServicesCost.value / result.value.creditedWeight * 100) / 100;
   });
 
-  /** Net batch revenue: gross revenue minus selected services cost */
-  const netBatchRevenue = computed(() => {
+  // ─── Price analytics ─────────────────────────────────────────
+
+  /** Gross revenue: weight × price (before service costs) */
+  const grossRevenue = computed(() => {
     if (!result.value || grainPrice.value <= 0) return 0;
-    const r = result.value;
     const w = grainPriceType.value === GrainPriceType.PhysicalWeight
       ? physicalWeightTonnes.value
-      : r.creditedWeight;
-    return w * grainPrice.value - selectedServicesCost.value;
+      : result.value.creditedWeight;
+    return Math.round(w * grainPrice.value * 100) / 100;
   });
 
-  /** Adjusted grain price per 1 tonne of physical weight */
-  const adjustedPricePhysical = computed(() => {
-    const physW = physicalWeightTonnes.value;
-    if (physW <= 0 || netBatchRevenue.value === 0) return 0;
-    return Math.round(netBatchRevenue.value / physW * 100) / 100;
-  });
-
-  /** Adjusted grain price per 1 tonne of credited weight */
-  const adjustedPriceCredited = computed(() => {
-    if (!result.value || result.value.creditedWeight <= 0 || netBatchRevenue.value === 0) return 0;
-    return Math.round(netBatchRevenue.value / result.value.creditedWeight * 100) / 100;
-  });
-
-  /** Keep backward-compatible adjustedGrainPrice (price in same unit as input) */
-  const adjustedGrainPrice = computed(() => {
-    return grainPriceType.value === GrainPriceType.PhysicalWeight
-      ? adjustedPricePhysical.value
-      : adjustedPriceCredited.value;
-  });
-
-  /** Net revenue for the batch: revenue minus selected services cost */
+  /** Net revenue: gross revenue minus selected services cost */
   const netRevenue = computed(() => {
-    return Math.round(netBatchRevenue.value * 100) / 100;
+    if (grossRevenue.value <= 0) return 0;
+    return Math.round((grossRevenue.value - selectedServicesCost.value) * 100) / 100;
   });
 
   /** Selected services cost as percentage of gross revenue */
   const serviceCostPercent = computed(() => {
-    if (!result.value || grainPrice.value <= 0) return 0;
-    const r = result.value;
-    const w = grainPriceType.value === GrainPriceType.PhysicalWeight
-      ? physicalWeightTonnes.value
-      : r.creditedWeight;
-    const revenue = w * grainPrice.value;
-    if (revenue <= 0) return 0;
-    return Math.round(selectedServicesCost.value / revenue * 10000) / 100;
+    if (grossRevenue.value <= 0) return 0;
+    return Math.round(selectedServicesCost.value / grossRevenue.value * 10000) / 100;
   });
 
   /**
-   * Minimum selling price to break even vs selling from field now.
-   * Compares currently selected services vs field sale (drying + cleaning only).
-   * Only meaningful when selected services include storage.
+   * Price per credited tonne (with services).
+   * Physical → (physWeight × price + services) / creditedWeight
+   * Credited → entered price (constant)
+   */
+  const priceCredited = computed(() => {
+    if (!result.value || grainPrice.value <= 0) return 0;
+    const credW = result.value.creditedWeight;
+    if (credW <= 0) return 0;
+    if (grainPriceType.value === GrainPriceType.CreditedWeight) {
+      return grainPrice.value;
+    }
+    return Math.round((physicalWeightTonnes.value * grainPrice.value + selectedServicesCost.value) / credW * 100) / 100;
+  });
+
+  /**
+   * Price per physical tonne (with services).
+   * Credited → (creditedWeight × price − services) / physWeight
+   * Physical → entered price (constant)
+   */
+  const pricePhysical = computed(() => {
+    if (!result.value || grainPrice.value <= 0) return 0;
+    const physW = physicalWeightTonnes.value;
+    if (physW <= 0) return 0;
+    if (grainPriceType.value === GrainPriceType.PhysicalWeight) {
+      return grainPrice.value;
+    }
+    return Math.round((result.value.creditedWeight * grainPrice.value - selectedServicesCost.value) / physW * 100) / 100;
+  });
+
+  /**
+   * Minimum sale price per credited tonne to justify storage.
+   * Always in credited weight — because after storage you sell by credited weight.
    */
   const storageBreakevenPrice = computed(() => {
     if (!result.value || grainPrice.value <= 0) return 0;
-    if (!serviceSelection.value.storage) return 0; // no storage = no breakeven
+    if (!serviceSelection.value.storage) return 0;
     const r = result.value;
-    // Field sale costs: drying + cleaning (+ additional)
+    const credW = r.creditedWeight;
+    if (credW <= 0) return 0;
+
+    // Field sale: revenue minus field costs (drying + cleaning + additional)
     const fieldCosts = r.dryingCost + r.cleaningCost + additionalCosts.value;
-    // Extra costs = selected services - field costs
+    // Storage extra costs = all selected services - field costs
     const extraCosts = selectedServicesCost.value - fieldCosts;
     if (extraCosts <= 0) return 0;
 
-    const w = grainPriceType.value === GrainPriceType.PhysicalWeight
-      ? physicalWeightTonnes.value
-      : r.creditedWeight;
-    if (w <= 0) return 0;
-    return Math.round((grainPrice.value + extraCosts / w) * 100) / 100;
+    // Current credited price (calculated or entered)
+    const currentCredited = priceCredited.value;
+    if (currentCredited <= 0) return 0;
+
+    return Math.round((currentCredited + extraCosts / credW) * 100) / 100;
   });
 
-  /** Price increase per tonne needed to justify storage */
+  /** Price increase per credited tonne needed to justify storage */
   const storagePriceIncrease = computed(() => {
-    if (storageBreakevenPrice.value <= 0 || grainPrice.value <= 0) return 0;
-    return Math.round((storageBreakevenPrice.value - grainPrice.value) * 100) / 100;
+    if (storageBreakevenPrice.value <= 0 || priceCredited.value <= 0) return 0;
+    return Math.round((storageBreakevenPrice.value - priceCredited.value) * 100) / 100;
   });
 
   function applyServicePreset(preset: ServicePreset) {
@@ -308,16 +316,12 @@ export const useCalculatorStore = defineStore('calculator', () => {
     if (cultureName && price > 0) {
       grainPrice.value = price;
     }
-    // Apply base indicators:
-    // - If elevator is selected and has non-zero bases → keep elevator bases
-    // - If elevator bases are 0 or no elevator → use culture bases as fallback
+    // Apply culture base indicators (overrides elevator defaults when culture is selected)
     if (cultureName) {
-      const elevatorHasHumidity = selectedElevatorId.value && baseHumidity.value > 0;
-      const elevatorHasMixin = selectedElevatorId.value && baseMixin.value > 0;
-      if (!elevatorHasHumidity && cultureBaseHumidity !== undefined && cultureBaseHumidity > 0) {
+      if (cultureBaseHumidity !== undefined && cultureBaseHumidity > 0) {
         baseHumidity.value = cultureBaseHumidity;
       }
-      if (!elevatorHasMixin && cultureBaseMixin !== undefined && cultureBaseMixin > 0) {
+      if (cultureBaseMixin !== undefined && cultureBaseMixin > 0) {
         baseMixin.value = cultureBaseMixin;
       }
     }
@@ -482,7 +486,7 @@ export const useCalculatorStore = defineStore('calculator', () => {
     // Service selection
     serviceSelection, activePreset,
     selectedServicesCost, selectedCostPerCreditedTonne,
-    adjustedGrainPrice, adjustedPricePhysical, adjustedPriceCredited,
+    grossRevenue, priceCredited, pricePhysical,
     netRevenue, serviceCostPercent,
     storageBreakevenPrice, storagePriceIncrease,
     // Computed

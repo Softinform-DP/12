@@ -233,6 +233,11 @@ grows as actual moisture departs further from the base.
 
 ## 4. Brazil — CONAB/MAPA linear methodology
 
+> **Note:** Brazilian market will be implemented as a **separate standalone app**,
+> not as part of this GrainCheck app. This section is kept as a reference for
+> the future project. The architecture and domain logic from this app will be
+> used as the foundation for the Brazilian version.
+
 ### 4.1 Key differences from UA/KZ
 
 Brazil uses **simple linear deductions** — no Duval formula. Discounts are

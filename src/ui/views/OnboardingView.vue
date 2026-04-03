@@ -33,11 +33,6 @@ const slides = [
     textKey: 'onboarding.slide3Text',
     icon: 'history',
   },
-  {
-    titleKey: 'onboarding.slide4Title',
-    textKey: 'onboarding.slide4Text',
-    icon: 'country',
-  },
 ];
 
 function onTouchStart(e: TouchEvent) {
@@ -82,14 +77,14 @@ async function complete() {
     // Private browsing or quota exceeded
   }
 
-  // Apply selected country
+  // Apply default country (Ukraine only for now)
   await settingsStore.load();
-  await settingsStore.setCountry(selectedCountry.value);
+  await settingsStore.setCountry('UA');
 
   // Seed default cultures if store is empty
   await cultureStore.load();
   if (cultureStore.cultures.length === 0) {
-    const seeds = getSeedCultures(selectedCountry.value);
+    const seeds = getSeedCultures('UA');
     for (const s of seeds) {
       await cultureStore.add(s.name, s.price, undefined, s.baseHumidity, s.baseMixin);
     }
