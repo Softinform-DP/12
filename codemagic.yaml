@@ -28,15 +28,16 @@ workflows:
         script: |
           set -e
           keychain initialize
-          echo "=== Fetching signing files ==="
+          echo "=== Generating private key for new certificate ==="
+          ssh-keygen -t rsa -b 2048 -m PEM -f /tmp/cert_key -q -N ""
+          echo "=== Fetching/creating signing files ==="
           app-store-connect fetch-signing-files com.graincheck.app \
             --type IOS_APP_STORE \
             --create \
+            --certificate-key=@file:/tmp/cert_key \
             --verbose
           echo "=== Adding certificates to keychain ==="
           keychain add-certificates
-          echo "=== Profiles available ==="
-          ls -la ~/Library/MobileDevice/Provisioning\ Profiles/ 2>/dev/null || echo "No profiles directory"
           echo "=== Applying profiles to Xcode project ==="
           xcode-project use-profiles --project ios/App/App.xcodeproj
       - name: Increment build number
