@@ -208,6 +208,7 @@ export default {
     plan: 'Plan',
     upgradePro: 'Upgrade to Pro',
     restorePurchases: 'Restore purchases',
+    manageSubscription: 'Manage subscription',
     noSubscription: 'No active subscription found',
     elevatorLimit: 'Free plan: maximum 1 elevator. Upgrade to Pro for unlimited.',
     historyLimit: 'Free plan: maximum 10 history records.',

@@ -208,6 +208,7 @@ export default {
     plan: 'Тарифний план',
     upgradePro: 'Перейти на Pro',
     restorePurchases: 'Відновити покупки',
+    manageSubscription: 'Керувати підпискою',
     noSubscription: 'Активну підписку не знайдено',
     elevatorLimit: 'Безкоштовний план: максимум 1 елеватор. Перейдіть на Pro для необмежених.',
     historyLimit: 'Безкоштовний план: максимум 10 записів в історії.',

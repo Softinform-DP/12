@@ -47,6 +47,26 @@ function setDevTier(tier: 'free' | 'trial' | 'pro') {
   }
 }
 
+async function resetPaywallStorage() {
+  const { container } = await import('../../services/Container');
+  await container.storage.remove('subscription');
+  (paywall as any)._tier.value = 'free';
+  (paywall as any)._trialStartedAt.value = null;
+  (paywall as any)._loaded = false;
+  // Immediately start a fresh trial
+  const ok = await paywall.startTrial();
+  alert(`Storage cleared. startTrial() returned: ${ok}. Now tier=${(paywall as any)._tier.value}, trialStartedAt=${(paywall as any)._trialStartedAt.value}`);
+}
+
+async function debugShowState() {
+  const { container } = await import('../../services/Container');
+  const raw = await container.storage.get('subscription');
+  const tier = (paywall as any)._tier.value;
+  const trialStartedAt = (paywall as any)._trialStartedAt.value;
+  const loaded = (paywall as any)._loaded;
+  alert(`tier=${tier}\ntrialStartedAt=${trialStartedAt}\nloaded=${loaded}\n\nRaw storage:\n${raw}`);
+}
+
 const countryOptions = computed(() => [
   { value: 'UA', label: t('countries.UA') },
   // KZ hidden until Kazakhstan-specific logic is fully implemented
@@ -115,6 +135,15 @@ function onGrainInWasteChange(e: Event) {
     return;
   }
   settings.setGrainInWastePercent(val);
+}
+
+async function manageSubscription() {
+  const { Capacitor } = await import('@capacitor/core');
+  const platform = Capacitor.getPlatform();
+  const url = platform === 'ios'
+    ? 'https://apps.apple.com/account/subscriptions'
+    : 'https://play.google.com/store/account/subscriptions?package=com.graincheck.app';
+  window.open(url, '_blank');
 }
 
 async function restorePurchases() {
@@ -305,7 +334,7 @@ async function restorePurchases() {
         {{ t('settings.trialDaysLeft', { days: paywall.trialDaysLeft.value }) }}
       </div>
       <button
-        v-if="!paywall.isPro.value"
+        v-if="paywall.tier.value !== 'pro'"
         class="btn btn-primary"
         @click="router.push('/subscribe')"
       >
@@ -317,6 +346,13 @@ async function restorePurchases() {
         @click="restorePurchases"
       >
         {{ restoreStatus === 'loading' ? '...' : t('settings.restorePurchases') }}
+      </button>
+      <button
+        v-if="paywall.tier.value === 'pro'"
+        class="btn btn-ghost"
+        @click="manageSubscription"
+      >
+        {{ t('settings.manageSubscription') }}
       </button>
       <div v-if="restoreStatus === 'success'" class="status-msg success">{{ t('common.success') }}</div>
       <div v-if="restoreStatus === 'not_found'" class="status-msg">{{ t('settings.noSubscription') }}</div>
@@ -335,6 +371,10 @@ async function restorePurchases() {
         <button class="btn btn-ghost" @click="setDevTier('trial')">TRIAL</button>
         <button class="btn btn-ghost" @click="setDevTier('pro')">PRO</button>
       </div>
+      <div style="padding: 8px 0; display: flex; flex-direction: column; gap: 8px;">
+        <button class="btn btn-ghost" style="width: 100%;" @click="debugShowState">Show State</button>
+        <button class="btn btn-ghost" style="width: 100%; color: #d32f2f;" @click="resetPaywallStorage">Reset + Start Trial</button>
+      </div>
     </div>
 
     <!-- About -->
@@ -342,7 +382,7 @@ async function restorePurchases() {
       <img src="/icons/playstore-512_2.png" alt="GrainCheck" class="about-logo" />
       <div class="about-name">GrainCheck</div>
       <div class="about-tagline">{{ t('app.tagline') }}</div>
-      <div class="about-version" @click="onVersionTap">v1.1.0</div>
+      <div class="about-version" @click="onVersionTap">v1.2.0</div>
       <a href="https://graincheck.app/privacy" target="_blank" class="about-link">{{ t('settings.privacy') }}</a>
     </div>
   </div>

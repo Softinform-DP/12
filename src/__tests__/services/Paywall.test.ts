@@ -18,40 +18,49 @@ describe('PaywallService', () => {
   });
 
   describe('load() — corrupted data resilience', () => {
-    it('handles corrupted JSON gracefully', async () => {
+    // New behavior: corrupted/invalid state means "no history" → start trial.
+    // This is correct because we should never punish users for data corruption.
+    it('starts trial on corrupted JSON', async () => {
       await storage.set('subscription', 'not-json!!!');
       await paywall.load();
-      expect(paywall.isFree.value).toBe(true);
+      expect(paywall.isTrial.value).toBe(true);
     });
 
-    it('handles JSON number', async () => {
+    it('starts trial on JSON number', async () => {
       await storage.set('subscription', '42');
       await paywall.load();
-      expect(paywall.isFree.value).toBe(true);
+      expect(paywall.isTrial.value).toBe(true);
     });
 
-    it('handles JSON array', async () => {
+    it('starts trial on JSON array', async () => {
       await storage.set('subscription', '[]');
       await paywall.load();
-      expect(paywall.isFree.value).toBe(true);
+      expect(paywall.isTrial.value).toBe(true);
     });
 
-    it('handles invalid tier value', async () => {
+    it('starts trial on invalid tier value (no trialStartedAt)', async () => {
       await storage.set('subscription', JSON.stringify({ tier: 'mega', expiresAt: null, purchaseToken: null, trialStartedAt: null }));
       await paywall.load();
-      expect(paywall.isFree.value).toBe(true);
+      expect(paywall.isTrial.value).toBe(true);
     });
 
-    it('handles null value in storage', async () => {
+    it('starts trial on null value in storage', async () => {
       await storage.set('subscription', 'null');
       await paywall.load();
-      expect(paywall.isFree.value).toBe(true);
+      expect(paywall.isTrial.value).toBe(true);
     });
   });
 
   describe('load() — valid states', () => {
-    it('loads free tier', async () => {
+    it('starts trial when state has tier=free but no trialStartedAt (new user)', async () => {
+      // {tier:'free', trialStartedAt:null} means user never had trial → give them one
       await storage.set('subscription', JSON.stringify({ tier: 'free', expiresAt: null, purchaseToken: null, trialStartedAt: null }));
+      await paywall.load();
+      expect(paywall.isTrial.value).toBe(true);
+    });
+
+    it('keeps free when state has tier=free with trialStartedAt (trial was used)', async () => {
+      await storage.set('subscription', JSON.stringify({ tier: 'free', expiresAt: null, purchaseToken: null, trialStartedAt: '2020-01-01T00:00:00Z' }));
       await paywall.load();
       expect(paywall.isFree.value).toBe(true);
       expect(paywall.isPro.value).toBe(false);

@@ -208,6 +208,7 @@ export default {
     plan: 'Тарифтік жоспар',
     upgradePro: 'Pro-ға көшу',
     restorePurchases: 'Сатып алуларды қалпына келтіру',
+    manageSubscription: 'Жазылымды басқару',
     noSubscription: 'Белсенді жазылым табылмады',
     elevatorLimit: 'Тегін жоспар: ең көбі 1 элеватор. Шексіз үшін Pro-ға көшіңіз.',
     historyLimit: 'Тегін жоспар: тарихта ең көбі 10 жазба.',

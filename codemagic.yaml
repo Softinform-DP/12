@@ -6,35 +6,36 @@ workflows:
     environment:
       node: 20
       xcode: latest
-      cocoapods: default
       groups:
         - app_store_credentials
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.graincheck.app
       vars:
-        XCODE_WORKSPACE: "ios/App/App.xcworkspace"
+        XCODE_PROJECT: "ios/App/App.xcodeproj"
         XCODE_SCHEME: "App"
     scripts:
-      - name: Install dependencies
+      - name: Install npm dependencies
         script: |
           npm ci
-      - name: Build web
+      - name: Build web assets
         script: |
           npx vite build
       - name: Sync Capacitor iOS
         script: |
           npx cap sync ios
-      - name: Install CocoaPods
-        script: |
-          cd ios/App && pod install
       - name: Set up code signing
         script: |
           xcode-project use-profiles
-      - name: Build iOS
+      - name: Increment build number
+        script: |
+          cd ios/App
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-app-store-build-number "$APP_APPLE_ID" 2>/dev/null || echo "0")
+          agvtool new-version -all $(($LATEST_BUILD_NUMBER + 1))
+      - name: Build iOS (.ipa)
         script: |
           xcode-project build-ipa \
-            --workspace "$XCODE_WORKSPACE" \
+            --project "$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME"
     artifacts:
       - build/ios/ipa/*.ipa
@@ -45,6 +46,8 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+        beta_groups:
+          - Internal Testers
 
   android-release:
     name: Android Release
@@ -58,10 +61,10 @@ workflows:
       android_signing:
         - graincheck_keystore
     scripts:
-      - name: Install dependencies
+      - name: Install npm dependencies
         script: |
           npm ci
-      - name: Build web
+      - name: Build web assets
         script: |
           npx vite build
       - name: Sync Capacitor Android
@@ -75,4 +78,4 @@ workflows:
     publishing:
       google_play:
         credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        track: production
+        track: internal

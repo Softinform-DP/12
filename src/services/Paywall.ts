@@ -4,19 +4,30 @@ import { container } from './Container';
 /**
  * Paywall service — manages freemium access via native Google Play Billing / StoreKit.
  *
- * Free tier: calculator (1 elevator, 10 history), culture prices (1 elevator)
- * Pro tier: unlimited elevators, full history, ledger, export, analytics
+ * ARCHITECTURE PRINCIPLES:
+ * 1. Local state is the source of truth for UI. App startup is INSTANT, never waits for store.
+ * 2. Native plugin (@capgo/native-purchases) is loaded LAZILY — only when actually needed
+ *    (subscribe screen, purchase, restore, scheduled background sync).
+ * 3. Background sync runs at most once per 24h, never blocks UI, fully isolated from startup.
+ * 4. Trial state is computed from `trialStartedAt` + current date, not from `tier` field
+ *    (defensive against corrupted/legacy state).
+ *
+ * Tiers:
+ * - free: 1 elevator, 10 history entries, no export
+ * - trial: full access for 30 days from first launch
+ * - pro: full access via active subscription
  *
  * Subscriptions (configured in Google Play Console / App Store Connect):
  * - graincheck_pro_monthly ($1/mo)
  * - graincheck_pro_yearly ($10/yr)
- *
- * Entitlement: any active subscription = Pro access.
  */
 
 const SETTINGS_KEY = 'subscription';
 const FREE_ELEVATOR_LIMIT = 1;
 const FREE_HISTORY_LIMIT = 10;
+const TRIAL_DURATION_DAYS = 30;
+const SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
+const PLUGIN_TIMEOUT_MS = 5000;
 
 export const PRODUCT_IDS = {
   monthly: 'graincheck_pro_monthly',
@@ -30,11 +41,14 @@ interface SubscriptionState {
   expiresAt: string | null;
   purchaseToken: string | null;
   trialStartedAt: string | null;
+  lastSyncAt: string | null;
 }
 
-const TRIAL_DURATION_DAYS = 30;
-
-/** Get native purchases plugin (only on native platforms) */
+/**
+ * Lazy load the native purchases plugin.
+ * Only called when actually needed (purchase, restore, scheduled sync).
+ * Returns null on web or if the plugin fails to load.
+ */
 async function getNativePurchases() {
   try {
     const { Capacitor } = await import('@capacitor/core');
@@ -46,9 +60,23 @@ async function getNativePurchases() {
   }
 }
 
+/**
+ * Wrap a promise with a timeout. If the promise doesn't resolve within `ms`, returns `fallback`.
+ * Used for all native plugin calls to prevent hangs.
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 class PaywallService {
   private _tier = ref<SubscriptionTier>('free');
   private _trialStartedAt = ref<string | null>(null);
+  private _lastSyncAt: string | null = null;
+  private _expiresAt: string | null = null;
+  private _purchaseToken: string | null = null;
   private _loaded = false;
 
   /** Has full access (pro subscription or active trial) */
@@ -69,85 +97,133 @@ class PaywallService {
 
   get tier() { return this._tier; }
 
+  /**
+   * Load paywall state from local storage.
+   * INSTANT — never waits for native plugin or network.
+   * Schedules a background sync if needed (no await).
+   */
   async load(): Promise<void> {
     if (this._loaded) return;
 
-    // Try to sync with native store first
-    const synced = await this.syncWithStore();
-    if (synced) {
-      this._loaded = true;
+    // Read local state (best-effort, never throws)
+    const localState = await this.readLocalState();
+
+    // Apply state immediately based on stored data
+    await this.applyLocalState(localState);
+
+    this._loaded = true;
+
+    // Schedule background sync (fire-and-forget, never blocks)
+    this.scheduleBackgroundSync();
+  }
+
+  /** Read local state from storage. Returns null if missing/corrupted. */
+  private async readLocalState(): Promise<SubscriptionState | null> {
+    try {
+      const raw = await container.storage.get(SETTINGS_KEY);
+      if (!raw || raw === 'null') return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return parsed as SubscriptionState;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Apply local state to in-memory tier.
+   * Single source of truth: trialStartedAt + dates. Never trusts the `tier` field blindly.
+   */
+  private async applyLocalState(state: SubscriptionState | null): Promise<void> {
+    // Restore metadata
+    this._lastSyncAt = state?.lastSyncAt ?? null;
+    this._expiresAt = state?.expiresAt ?? null;
+    this._purchaseToken = state?.purchaseToken ?? null;
+
+    // Active Pro subscription (cached from previous sync)
+    if (state?.tier === 'pro' && state.expiresAt && new Date(state.expiresAt) >= new Date()) {
+      this._tier.value = 'pro';
+      this._trialStartedAt.value = state.trialStartedAt ?? null;
       return;
     }
 
-    // Fallback to local state
-    const raw = await container.storage.get(SETTINGS_KEY);
-    if (raw) {
-      try {
-        const state = JSON.parse(raw) as SubscriptionState;
-        if (!state || typeof state !== 'object' ||
-            (state.tier !== 'free' && state.tier !== 'pro' && state.tier !== 'trial')) {
-          this._tier.value = 'free';
-          await this.save();
-        } else if (state.tier === 'trial') {
-          if (state.trialStartedAt) {
-            const start = new Date(state.trialStartedAt);
-            const end = new Date(start.getTime() + TRIAL_DURATION_DAYS * 86400000);
-            if (end < new Date()) {
-              this._tier.value = 'free';
-              this._trialStartedAt.value = state.trialStartedAt;
-              await this.save();
-            } else {
-              this._tier.value = 'trial';
-              this._trialStartedAt.value = state.trialStartedAt;
-            }
-          } else {
-            this._tier.value = 'free';
-            await this.save();
-          }
-        } else if (state.tier === 'pro') {
-          if (state.expiresAt && new Date(state.expiresAt) < new Date()) {
-            this._tier.value = 'free';
-            await this.save();
-          } else {
-            this._tier.value = state.tier;
-          }
-        } else {
-          this._tier.value = state.tier;
-        }
-      } catch {
-        this._tier.value = 'free';
-        await this.save();
-      }
-    } else {
-      // First launch — start trial automatically
-      await this.startTrial();
+    // Pro expired — user already had paid access, don't restart trial
+    if (state?.tier === 'pro') {
+      this._tier.value = 'free';
+      this._trialStartedAt.value = state.trialStartedAt ?? null;
+      await this.persist();
+      return;
     }
-    this._loaded = true;
+
+    // Trial history exists — compute current state from date
+    if (state?.trialStartedAt) {
+      this._trialStartedAt.value = state.trialStartedAt;
+      const start = new Date(state.trialStartedAt);
+      const end = new Date(start.getTime() + TRIAL_DURATION_DAYS * 86400000);
+      this._tier.value = end >= new Date() ? 'trial' : 'free';
+      await this.persist();
+      return;
+    }
+
+    // No history at all → start fresh trial
+    // (handles: clean install, pre-paywall backup, corrupted state)
+    await this.startTrial();
   }
 
-  /** Sync subscription status with native store (with 3s timeout to prevent app hang) */
-  private async syncWithStore(): Promise<boolean> {
-    const plugin = await getNativePurchases();
+  /**
+   * Background sync with native store.
+   * Runs at most once per 24h. Fire-and-forget, fully isolated from UI.
+   */
+  private scheduleBackgroundSync(): void {
+    // Skip if synced recently
+    if (this._lastSyncAt) {
+      const lastSync = new Date(this._lastSyncAt).getTime();
+      if (Date.now() - lastSync < SYNC_INTERVAL_MS) return;
+    }
+
+    // Run after a short delay to not compete with app startup
+    setTimeout(() => {
+      this.syncWithStore().catch(() => { /* never throw from background */ });
+    }, 2000);
+  }
+
+  /**
+   * Sync subscription status with native store.
+   * Used for: background sync, manual restore, post-purchase verification.
+   * All native plugin calls are wrapped in timeouts.
+   */
+  async syncWithStore(): Promise<boolean> {
+    const plugin = await withTimeout(getNativePurchases(), PLUGIN_TIMEOUT_MS, null);
     if (!plugin) return false;
+
     try {
-      const timeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('timeout')), 3000)
-      );
-      const { activeSubscriptions } = await Promise.race([
+      const result = await withTimeout(
         plugin.getActiveSubscriptions(),
-        timeout,
-      ]);
-      if (activeSubscriptions && activeSubscriptions.length > 0) {
-        const sub = activeSubscriptions[0];
+        PLUGIN_TIMEOUT_MS,
+        { activeSubscriptions: [] as any[] }
+      );
+
+      this._lastSyncAt = new Date().toISOString();
+
+      if (result.activeSubscriptions && result.activeSubscriptions.length > 0) {
+        const sub = result.activeSubscriptions[0];
         this._tier.value = 'pro';
-        await container.storage.set(SETTINGS_KEY, JSON.stringify({
-          tier: 'pro',
-          expiresAt: sub.expiryDate || null,
-          purchaseToken: sub.productId || null,
-          trialStartedAt: this._trialStartedAt.value,
-        } satisfies SubscriptionState));
+        this._expiresAt = sub.expiryDate || null;
+        this._purchaseToken = sub.productId || null;
+        await this.persist();
         return true;
       }
+
+      // No active subscription found in store
+      // If we previously thought user was Pro, downgrade based on local trial state
+      if (this._tier.value === 'pro') {
+        const hasActiveTrial = this._trialStartedAt.value &&
+          new Date(this._trialStartedAt.value).getTime() + TRIAL_DURATION_DAYS * 86400000 >= Date.now();
+        this._tier.value = hasActiveTrial ? 'trial' : 'free';
+        this._expiresAt = null;
+        this._purchaseToken = null;
+      }
+      await this.persist();
       return false;
     } catch {
       return false;
@@ -183,37 +259,32 @@ class PaywallService {
     const now = new Date().toISOString();
     this._tier.value = 'trial';
     this._trialStartedAt.value = now;
-    await container.storage.set(SETTINGS_KEY, JSON.stringify({
-      tier: 'trial',
-      expiresAt: null,
-      purchaseToken: null,
-      trialStartedAt: now,
-    } satisfies SubscriptionState));
+    await this.persist();
     return true;
   }
 
   /**
    * Get available subscription products from the store.
-   * Returns null if not on native platform.
+   * Lazy-loads the plugin only when this is called (e.g., from SubscribeView).
    */
   async getProducts(): Promise<any[] | null> {
-    const plugin = await getNativePurchases();
+    const plugin = await withTimeout(getNativePurchases(), PLUGIN_TIMEOUT_MS, null);
     if (!plugin) return null;
     try {
-      const { products } = await plugin.getProducts({
-        productIds: [PRODUCT_IDS.monthly, PRODUCT_IDS.yearly],
-      });
-      return products || null;
+      const result = await withTimeout(
+        plugin.getProducts({ productIds: [PRODUCT_IDS.monthly, PRODUCT_IDS.yearly] }),
+        PLUGIN_TIMEOUT_MS,
+        { products: null }
+      );
+      return result.products || null;
     } catch {
       return null;
     }
   }
 
-  /**
-   * Purchase a subscription by product ID.
-   */
+  /** Purchase a subscription by product ID. */
   async purchase(productId: string): Promise<boolean> {
-    const plugin = await getNativePurchases();
+    const plugin = await withTimeout(getNativePurchases(), PLUGIN_TIMEOUT_MS, null);
     if (!plugin) {
       // Fallback for dev/web: stub purchase
       return this.stubPurchase();
@@ -222,12 +293,9 @@ class PaywallService {
       const result = await plugin.purchaseProduct({ productId });
       if (result && result.transactionId) {
         this._tier.value = 'pro';
-        await container.storage.set(SETTINGS_KEY, JSON.stringify({
-          tier: 'pro',
-          expiresAt: null,
-          purchaseToken: result.transactionId,
-          trialStartedAt: this._trialStartedAt.value,
-        } satisfies SubscriptionState));
+        this._purchaseToken = result.transactionId;
+        this._lastSyncAt = new Date().toISOString();
+        await this.persist();
         return true;
       }
       return false;
@@ -238,36 +306,35 @@ class PaywallService {
 
   /**
    * Restore purchases — REQUIRED by Apple App Store.
+   * Forces a fresh sync with the store.
    */
   async restore(): Promise<boolean> {
-    const plugin = await getNativePurchases();
+    const plugin = await withTimeout(getNativePurchases(), PLUGIN_TIMEOUT_MS, null);
     if (!plugin) {
       // Fallback: check local storage
-      const raw = await container.storage.get(SETTINGS_KEY);
-      if (raw) {
-        try {
-          const state = JSON.parse(raw) as SubscriptionState;
-          if (state?.tier === 'pro' && state.expiresAt && new Date(state.expiresAt) > new Date()) {
-            this._tier.value = 'pro';
-            return true;
-          }
-        } catch { /* ignore */ }
+      const state = await this.readLocalState();
+      if (state?.tier === 'pro' && state.expiresAt && new Date(state.expiresAt) > new Date()) {
+        this._tier.value = 'pro';
+        return true;
       }
       return false;
     }
     try {
-      const { activeSubscriptions } = await plugin.restorePurchases();
-      if (activeSubscriptions && activeSubscriptions.length > 0) {
-        const sub = activeSubscriptions[0];
+      const result = await withTimeout(
+        plugin.restorePurchases(),
+        PLUGIN_TIMEOUT_MS,
+        { activeSubscriptions: [] as any[] }
+      );
+      this._lastSyncAt = new Date().toISOString();
+      if (result.activeSubscriptions && result.activeSubscriptions.length > 0) {
+        const sub = result.activeSubscriptions[0];
         this._tier.value = 'pro';
-        await container.storage.set(SETTINGS_KEY, JSON.stringify({
-          tier: 'pro',
-          expiresAt: sub.expiryDate || null,
-          purchaseToken: sub.productId || null,
-          trialStartedAt: this._trialStartedAt.value,
-        } satisfies SubscriptionState));
+        this._expiresAt = sub.expiryDate || null;
+        this._purchaseToken = sub.productId || null;
+        await this.persist();
         return true;
       }
+      await this.persist();
       return false;
     } catch {
       return false;
@@ -279,21 +346,20 @@ class PaywallService {
     this._tier.value = 'pro';
     const expiresAt = new Date();
     expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-    await container.storage.set(SETTINGS_KEY, JSON.stringify({
-      tier: 'pro',
-      expiresAt: expiresAt.toISOString(),
-      purchaseToken: 'dev-stub',
-      trialStartedAt: this._trialStartedAt.value,
-    } satisfies SubscriptionState));
+    this._expiresAt = expiresAt.toISOString();
+    this._purchaseToken = 'dev-stub';
+    await this.persist();
     return true;
   }
 
-  private async save(): Promise<void> {
+  /** Persist current in-memory state to storage. */
+  private async persist(): Promise<void> {
     await container.storage.set(SETTINGS_KEY, JSON.stringify({
       tier: this._tier.value,
-      expiresAt: null,
-      purchaseToken: null,
+      expiresAt: this._expiresAt,
+      purchaseToken: this._purchaseToken,
       trialStartedAt: this._trialStartedAt.value,
+      lastSyncAt: this._lastSyncAt,
     } satisfies SubscriptionState));
   }
 }
