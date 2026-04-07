@@ -1153,6 +1153,12 @@ async function shareResult() {
   gap: 0;
   padding: 12px;
   padding-bottom: 100px;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.calculator-view > * {
+  min-width: 0;
 }
 .hint-banner {
   display: flex;

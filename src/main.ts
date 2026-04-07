@@ -32,6 +32,15 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
+  // iOS: enable keyboard accessory bar with Done button (numeric keyboards lack it by default)
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.getPlatform() === 'ios') {
+      const { Keyboard } = await import('@capacitor/keyboard');
+      await Keyboard.setAccessoryBarVisible({ isVisible: true });
+    }
+  } catch { /* keyboard plugin not critical */ }
+
   // Register service worker for offline support
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {

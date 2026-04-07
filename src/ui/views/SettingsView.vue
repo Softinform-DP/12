@@ -392,6 +392,9 @@ async function restorePurchases() {
 .settings-view {
   padding: 12px;
   padding-bottom: 80px;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
 }
 h2 {
   font-size: 20px;
@@ -434,11 +437,22 @@ h2 {
   min-height: 44px;
   padding: 6px 0;
   gap: 12px;
+  min-width: 0;
+}
+.setting-row > * {
+  min-width: 0;
 }
 .setting-label {
   font-size: 15px;
   color: var(--color-text);
-  flex-shrink: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.setting-row :deep(.form-group) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
 }
 
 /* Navigation rows */
