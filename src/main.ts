@@ -32,12 +32,12 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // iOS: enable keyboard accessory bar with Done button (numeric keyboards lack it by default)
+  // iOS: hide system accessory bar — we use a custom in-app toolbar instead
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (Capacitor.getPlatform() === 'ios') {
       const { Keyboard } = await import('@capacitor/keyboard');
-      await Keyboard.setAccessoryBarVisible({ isVisible: true });
+      await Keyboard.setAccessoryBarVisible({ isVisible: false });
     }
   } catch { /* keyboard plugin not critical */ }
 

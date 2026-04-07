@@ -247,6 +247,7 @@ export default {
   common: {
     save: 'Сохранить',
     cancel: 'Отмена',
+    done: 'Готово',
     delete: 'Удалить',
     edit: 'Редактировать',
     back: 'Назад',

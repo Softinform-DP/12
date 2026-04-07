@@ -391,7 +391,6 @@ async function restorePurchases() {
 <style scoped>
 .settings-view {
   padding: 12px;
-  padding-bottom: 80px;
   max-width: 100%;
   overflow-x: hidden;
   box-sizing: border-box;

@@ -247,6 +247,7 @@ export default {
   common: {
     save: 'Сақтау',
     cancel: 'Бас тарту',
+    done: 'Дайын',
     delete: 'Жою',
     edit: 'Өңдеу',
     back: 'Артқа',

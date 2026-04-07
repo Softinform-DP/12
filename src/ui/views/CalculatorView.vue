@@ -556,11 +556,8 @@ const canReceive = computed(() =>
 async function doReceiveGrain(note?: string) {
   if (!calc.result || !calc.selectedElevatorId) return;
   try {
-    // Save to history (don't block ledger if history limit reached)
-    const histCount = await container.historyRepository.count();
-    if (paywall.canViewHistory(histCount)) {
-      await calc.saveToHistory(note);
-    }
+    // Receive is a ledger-only action.
+    // If the user wants to also save to History, they click Save explicitly.
 
     // Check ledger limit
     if (!paywall.canAddLedgerOperation()) {
@@ -1152,7 +1149,6 @@ async function shareResult() {
   flex-direction: column;
   gap: 0;
   padding: 12px;
-  padding-bottom: 100px;
   max-width: 100%;
   overflow-x: hidden;
   box-sizing: border-box;
