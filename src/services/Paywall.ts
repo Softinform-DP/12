@@ -284,24 +284,32 @@ class PaywallService {
 
   /** Purchase a subscription by product ID. */
   async purchase(productId: string): Promise<boolean> {
-    const plugin = await withTimeout(getNativePurchases(), PLUGIN_TIMEOUT_MS, null);
-    if (!plugin) {
-      // Fallback for dev/web: stub purchase
-      return this.stubPurchase();
-    }
+    // Check if we're on a real native platform
+    let isNative = false;
     try {
-      const result = await plugin.purchaseProduct({ productId });
-      if (result && result.transactionId) {
-        this._tier.value = 'pro';
-        this._purchaseToken = result.transactionId;
-        this._lastSyncAt = new Date().toISOString();
-        await this.persist();
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
+      const { Capacitor } = await import('@capacitor/core');
+      isNative = Capacitor.isNativePlatform();
+    } catch { /* not capacitor */ }
+
+    // Web/dev only: stub purchase (no native plugin available)
+    if (!isNative) return this.stubPurchase();
+
+    // Native: must use real StoreKit / Google Play Billing.
+    // Never silently fall back to stub on real device.
+    const plugin = await getNativePurchases();
+    if (!plugin) {
+      throw new Error('Native purchases plugin failed to load');
     }
+
+    const result = await plugin.purchaseProduct({ productId });
+    if (result && result.transactionId) {
+      this._tier.value = 'pro';
+      this._purchaseToken = result.transactionId;
+      this._lastSyncAt = new Date().toISOString();
+      await this.persist();
+      return true;
+    }
+    return false;
   }
 
   /**

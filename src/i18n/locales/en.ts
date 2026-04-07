@@ -248,6 +248,7 @@ export default {
     save: 'Save',
     cancel: 'Cancel',
     done: 'Done',
+    next: 'Next',
     delete: 'Delete',
     edit: 'Edit',
     back: 'Back',

@@ -248,6 +248,7 @@ export default {
     save: 'Сақтау',
     cancel: 'Бас тарту',
     done: 'Дайын',
+    next: 'Келесі',
     delete: 'Жою',
     edit: 'Өңдеу',
     back: 'Артқа',

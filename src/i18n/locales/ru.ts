@@ -248,6 +248,7 @@ export default {
     save: 'Сохранить',
     cancel: 'Отмена',
     done: 'Готово',
+    next: 'Далее',
     delete: 'Удалить',
     edit: 'Редактировать',
     back: 'Назад',
