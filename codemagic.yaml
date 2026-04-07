@@ -3,17 +3,17 @@ workflows:
     name: iOS Release
     max_build_duration: 60
     instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: codemagic
     environment:
       node: 20
       xcode: latest
       groups:
         - app_store_credentials
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.graincheck.app
       vars:
         XCODE_PROJECT: "ios/App/App.xcodeproj"
         XCODE_SCHEME: "App"
+        BUNDLE_ID: "com.graincheck.app"
     scripts:
       - name: Install npm dependencies
         script: |
@@ -45,8 +45,6 @@ workflows:
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-    integrations:
-      app_store_connect: codemagic
     publishing:
       app_store_connect:
         auth: integration
