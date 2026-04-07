@@ -28,17 +28,15 @@ workflows:
         script: |
           set -e
           keychain initialize
-          echo "=== Generating private key for new certificate ==="
-          ssh-keygen -t rsa -b 2048 -m PEM -f /tmp/cert_key -q -N ""
-          echo "=== Fetching/creating signing files ==="
+          # Use persistent private key from secure env var (created once locally,
+          # reused across all builds — avoids hitting Apple's 3-certificate limit)
+          echo "$CERTIFICATE_PRIVATE_KEY" > /tmp/cert_key
+          chmod 600 /tmp/cert_key
           app-store-connect fetch-signing-files com.graincheck.app \
             --type IOS_APP_STORE \
             --create \
-            --certificate-key=@file:/tmp/cert_key \
-            --verbose
-          echo "=== Adding certificates to keychain ==="
+            --certificate-key=@file:/tmp/cert_key
           keychain add-certificates
-          echo "=== Applying profiles to Xcode project ==="
           xcode-project use-profiles --project ios/App/App.xcodeproj
       - name: Increment build number
         script: |
