@@ -109,27 +109,45 @@ const hasError = computed(() => {
   return false;
 });
 
-function onEnter() {
-  const el = inputRef.value;
-  if (!el) return;
-
-  if (props.enterkeyhint === 'done') {
-    el.blur();
-    return;
-  }
-
-  // Find all visible inputs in the closest form-like ancestor
+function findNextInput(el: HTMLInputElement): HTMLInputElement | null {
   const container = el.closest('.elevator-form-view, .calculator-view, .culture-form, form') ?? document.body;
   const inputs = Array.from(container.querySelectorAll<HTMLInputElement>(
     'input:not([type="hidden"]):not([disabled]):not([readonly])',
   )).filter(inp => inp.offsetParent !== null);
-
   const idx = inputs.indexOf(el);
-  if (idx >= 0 && idx < inputs.length - 1) {
-    inputs[idx + 1].focus();
-  } else {
+  if (idx >= 0 && idx < inputs.length - 1) return inputs[idx + 1];
+  return null;
+}
+
+function onEnter() {
+  const el = inputRef.value;
+  if (!el) return;
+  if (props.enterkeyhint === 'done') {
     el.blur();
+    return;
   }
+  const next = findNextInput(el);
+  if (next) next.focus();
+  else el.blur();
+}
+
+/**
+ * iOS auto-advance: when user taps "Done" on the numeric keyboard accessory bar,
+ * iOS only blurs the input. Detect this case (blur with no other input getting focus)
+ * and advance to the next field for better UX.
+ */
+function onBlur() {
+  focused.value = false;
+  const el = inputRef.value;
+  if (!el || props.enterkeyhint === 'done') return;
+  // After blur, check what got focus. If nothing/body — user pressed Done.
+  setTimeout(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === el) {
+      const next = findNextInput(el);
+      if (next) next.focus();
+    }
+  }, 50);
 }
 
 defineExpose({ focus: () => inputRef.value?.focus() });
@@ -158,7 +176,7 @@ defineExpose({ focus: () => inputRef.value?.focus() });
         :inputmode="decDigits === 0 ? 'numeric' : 'decimal'"
         @input="inputValue = ($event.target as HTMLInputElement).value"
         @focus="focused = true; ($event.target as HTMLInputElement).select()"
-        @blur="focused = false"
+        @blur="onBlur"
         @keydown.enter.prevent="onEnter"
       />
       <span v-if="suffix" class="input-suffix">{{ suffix }}</span>

@@ -64,14 +64,22 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   line-height: 1.5;
-  min-height: 100vh;
+  min-height: 100dvh;
   overscroll-behavior: none;
   overflow-x: hidden;
   width: 100%;
   max-width: 100vw;
+}
+
+#app {
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
   padding-top: env(safe-area-inset-top, 0px);
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+  box-sizing: border-box;
 }
 
 /* Prevent iOS zoom on input focus */
@@ -83,10 +91,6 @@ input, select, textarea {
 h1, h2, h3, h4 {
   font-weight: 600;
   line-height: 1.2;
-}
-
-#app {
-  min-height: 100vh;
 }
 
 /* ─── Touch Feedback ───────────────────────────────────── */

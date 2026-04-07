@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
       backgroundColor: '#2E7D32',
     },
     Keyboard: {
-      resize: 'body',
+      resize: 'native',
       resizeOnFullScreen: true,
     },
   },
