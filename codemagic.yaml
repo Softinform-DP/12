@@ -41,8 +41,10 @@ workflows:
       - name: Increment build number
         script: |
           cd ios/App
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-app-store-build-number "$APP_APPLE_ID" 2>/dev/null || echo "0")
-          agvtool new-version -all $(($LATEST_BUILD_NUMBER + 1))
+          # Use git commit count as build number — always unique, always increasing
+          BUILD_NUMBER=$(git rev-list --count HEAD)
+          echo "Setting build number to $BUILD_NUMBER"
+          agvtool new-version -all $BUILD_NUMBER
       - name: Build iOS (.ipa)
         script: |
           xcode-project build-ipa \
