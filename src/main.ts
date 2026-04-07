@@ -32,14 +32,23 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // iOS: hide system accessory bar — we use a custom in-app toolbar instead
+  // iOS native setup: status bar styling + keyboard accessory bar
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (Capacitor.getPlatform() === 'ios') {
+      // Status bar: green background, light icons, NOT overlaying webview
+      // (so webview starts below the status bar — no manual safe area hacks)
+      const { StatusBar, Style } = await import('@capacitor/status-bar');
+      await StatusBar.setOverlaysWebView({ overlay: false });
+      await StatusBar.setStyle({ style: Style.Light });
+      await StatusBar.setBackgroundColor({ color: '#2E7D32' });
+
+      // Hide system keyboard accessory bar — we rely on tap-outside-to-dismiss
+      // and onBlur auto-advance for numeric inputs (modern iOS pattern)
       const { Keyboard } = await import('@capacitor/keyboard');
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
     }
-  } catch { /* keyboard plugin not critical */ }
+  } catch { /* native plugins not critical */ }
 
   // Register service worker for offline support
   if ('serviceWorker' in navigator) {

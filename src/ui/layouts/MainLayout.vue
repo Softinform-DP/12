@@ -24,7 +24,6 @@ function showBadge(_path: string): boolean {
 
 <template>
   <div class="app-layout">
-    <div class="status-bar-spacer" />
     <main class="app-content">
       <router-view v-slot="{ Component }">
         <transition name="fade" mode="out-in">
@@ -53,33 +52,25 @@ function showBadge(_path: string): boolean {
 
 <style scoped>
 .app-layout {
-  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
-}
-.status-bar-spacer {
-  height: env(safe-area-inset-top, 0px);
-  background: var(--color-primary);
-  flex-shrink: 0;
+  overflow: hidden;
 }
 .app-content {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   width: 100%;
   max-width: 100%;
-  /* Reserve space for fixed tab bar (56px content + safe area for home indicator) */
-  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
 }
 .tab-bar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  flex-shrink: 0;
   display: flex;
   background: var(--color-tab-bar-bg);
   border-top: 1px solid var(--color-divider);

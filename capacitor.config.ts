@@ -29,7 +29,7 @@ const config: CapacitorConfig = {
     backgroundColor: '#FFFFFF',
   },
   ios: {
-    contentInset: 'automatic',
+    contentInset: 'never',
     preferredContentMode: 'mobile',
     backgroundColor: '#FFFFFF',
   },
