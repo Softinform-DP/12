@@ -31,7 +31,7 @@ workflows:
             --type IOS_APP_STORE \
             --create
           keychain add-certificates
-          xcode-project use-profiles
+          xcode-project use-profiles --project ios/App/App.xcodeproj --warn-only
       - name: Increment build number
         script: |
           cd ios/App
