@@ -32,21 +32,29 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // iOS native setup: status bar styling + keyboard accessory bar
+  // iOS native setup: status bar styling + keyboard handling
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (Capacitor.getPlatform() === 'ios') {
       // Status bar: green background, light icons, NOT overlaying webview
-      // (so webview starts below the status bar — no manual safe area hacks)
       const { StatusBar, Style } = await import('@capacitor/status-bar');
       await StatusBar.setOverlaysWebView({ overlay: false });
       await StatusBar.setStyle({ style: Style.Light });
       await StatusBar.setBackgroundColor({ color: '#2E7D32' });
 
-      // Hide system keyboard accessory bar — we rely on tap-outside-to-dismiss
-      // and onBlur auto-advance for numeric inputs (modern iOS pattern)
+      // Hide system keyboard accessory bar
       const { Keyboard } = await import('@capacitor/keyboard');
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
+
+      // Dynamic body resize on keyboard show/hide.
+      // We can't rely on native resize because body has position: fixed.
+      // Setting --kb-offset CSS variable that body height uses.
+      await Keyboard.addListener('keyboardWillShow', (info) => {
+        document.documentElement.style.setProperty('--kb-offset', `${info.keyboardHeight}px`);
+      });
+      await Keyboard.addListener('keyboardWillHide', () => {
+        document.documentElement.style.setProperty('--kb-offset', '0px');
+      });
     }
   } catch { /* native plugins not critical */ }
 

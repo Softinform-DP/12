@@ -57,6 +57,8 @@ html {
   overflow-x: hidden;
   width: 100%;
   background: var(--color-bg);
+  /* Set by main.ts on keyboard show/hide (iOS only) */
+  --kb-offset: 0px;
 }
 
 body {
@@ -65,13 +67,14 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   line-height: 1.5;
-  height: 100dvh;
+  height: calc(100dvh - var(--kb-offset, 0px));
   width: 100vw;
   overflow: hidden;
   overscroll-behavior: none;
   position: fixed;
   top: 0;
   left: 0;
+  transition: height 0.25s ease-out;
 }
 
 #app {
