@@ -1018,12 +1018,6 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 .rate-cell:focus-within .rate-cell-display {
   display: none;
 }
-.rate-cell-input {
-  display: none;
-}
-.rate-cell:focus-within .rate-cell-input {
-  display: block;
-}
 .rate-cell--active {
   border-color: var(--color-primary);
   background: var(--color-primary-alpha);
@@ -1048,16 +1042,28 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   color: var(--color-text-secondary);
 }
 .rate-cell-input {
-  width: 70px;
-  padding: 2px 6px;
+  /* Hidden but focusable: stays in DOM so <label> can focus it
+     synchronously inside the user gesture (Bug 3 fix). NEVER use
+     display:none here — that makes the element non-focusable. */
+  width: 0;
+  padding: 0;
+  border: 0;
   font-size: 14px;
   text-align: right;
-  border: 1px solid var(--color-primary);
-  border-radius: 6px;
   background: var(--color-card-bg);
   color: var(--color-text);
   outline: none;
   box-sizing: border-box;
   -webkit-appearance: none;
+  opacity: 0;
+  flex: 0 0 0;
+}
+.rate-cell:focus-within .rate-cell-input {
+  width: 70px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  opacity: 1;
+  flex: 0 0 auto;
 }
 </style>
