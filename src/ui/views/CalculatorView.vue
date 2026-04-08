@@ -203,7 +203,11 @@ const cultureOptions = computed(() => {
   const cultures = excluded.size > 0 ? cultureStore.cultures.filter(c => !excluded.has(c.id)) : cultureStore.cultures;
   return [
     ...cultures.map(c => {
-      const price = getCulturePrice(c);
+      // For the currently selected culture, mirror the live edited price
+      // immediately (calc.grainPrice). Other cultures keep their stored price.
+      // The store-side persist still happens via the debounced watcher below.
+      const isSelected = c.name === calc.selectedCultureName;
+      const price = isSelected && calc.grainPrice > 0 ? calc.grainPrice : getCulturePrice(c);
       return { value: c.id, label: `${c.name} — ${nf.formatMoney(price)} (${priceTypeShortLabel.value.toLowerCase()})` };
     }),
   ];
@@ -349,7 +353,6 @@ function fmtMoneyPerTonne(value: number): string {
 }
 
 // Rate cells
-const editingRate = ref<string | null>(null);
 const rateCells = computed(() => [
   { key: 'loadingRate', label: t('calc.loadingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => calc.loadingRate, set: (v: number | null) => { calc.loadingRate = v ?? 0; } },
   { key: 'dryingRate', label: t('calc.dryingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonnePercent'), model: () => calc.dryingRate, set: (v: number | null) => { calc.dryingRate = v ?? 0; } },
@@ -359,23 +362,6 @@ const rateCells = computed(() => [
   { key: 'logisticsRate', label: t('calc.logisticsRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => calc.logisticsRate, set: (v: number | null) => { calc.logisticsRate = v ?? 0; } },
   { key: 'additionalCosts', label: t('calc.additionalCosts'), unit: nf.currencySymbol.value, model: () => calc.additionalCosts, set: (v: number | null) => { calc.additionalCosts = v ?? 0; } },
 ]);
-
-function toggleRateEdit(key: string) {
-  if (editingRate.value === key) {
-    editingRate.value = null;
-    return;
-  }
-  editingRate.value = key;
-  nextTick(() => {
-    nextTick(() => {
-      const el = document.querySelector(`.rate-cell-input[data-key="${key}"]`) as HTMLInputElement | null;
-      if (el) {
-        el.focus();
-        el.select();
-      }
-    });
-  });
-}
 
 // Breakdown bottom sheet
 const showBreakdown = ref(false);
@@ -884,23 +870,18 @@ async function shareResult() {
         {{ calc.selectedElevatorName }}
       </div>
       <div class="rate-grid">
-        <div v-for="rc in rateCells" :key="rc.key" class="rate-cell" :class="{ 'rate-cell--active': rc.model() > 0 }" @click="toggleRateEdit(rc.key)">
+        <label v-for="rc in rateCells" :key="rc.key" class="rate-cell" :class="{ 'rate-cell--active': rc.model() > 0 }">
           <span class="rate-cell-name">{{ rc.label }}</span>
-          <template v-if="editingRate === rc.key">
-            <input
-              type="text"
-              inputmode="decimal"
-              class="rate-cell-input"
-              :data-key="rc.key"
-              :value="rc.model() || ''"
-              @input="rc.set(parseFloat(($event.target as HTMLInputElement).value.replace(',','.')) || 0)"
-              @keydown.enter="editingRate = null"
-              @blur="editingRate = null"
-              @click.stop
-            />
-          </template>
-          <span v-else class="rate-cell-display">{{ rc.model() > 0 ? nf.formatNumber(rc.model(), 2) : '—' }} <span class="rate-cell-unit">{{ rc.unit }}</span></span>
-        </div>
+          <span class="rate-cell-display">{{ rc.model() > 0 ? nf.formatNumber(rc.model(), 2) : '—' }} <span class="rate-cell-unit">{{ rc.unit }}</span></span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="rate-cell-input"
+            :value="rc.model() || ''"
+            @input="rc.set(parseFloat(($event.target as HTMLInputElement).value.replace(',','.')) || 0)"
+            @focus="($event.target as HTMLInputElement).select()"
+          />
+        </label>
       </div>
     </SectionCard>
 
@@ -1478,6 +1459,18 @@ async function shareResult() {
   background: var(--color-input-bg);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.rate-cell:focus-within {
+  border-color: var(--color-primary);
+}
+.rate-cell:focus-within .rate-cell-display {
+  display: none;
+}
+.rate-cell-input {
+  display: none;
+}
+.rate-cell:focus-within .rate-cell-input {
+  display: block;
 }
 .rate-cell--active {
   border-color: var(--color-primary);

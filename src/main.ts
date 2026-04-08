@@ -50,6 +50,20 @@ async function bootstrap() {
     }
   } catch { /* native plugins not critical */ }
 
+  // Auto-scroll focused input into view when keyboard appears.
+  // Capacitor's native resize shrinks the WebView but doesn't
+  // auto-scroll the focused input — we do it manually after the
+  // keyboard animation finishes (~250ms on iOS).
+  document.addEventListener('focusin', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
+    setTimeout(() => {
+      try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      catch { /* older browsers without smooth */ }
+    }, 300);
+  }, { passive: true });
+
   // Universal tap-outside-to-dismiss-keyboard pattern
   // (works on iOS Notes, Settings, every modern app)
   document.addEventListener('pointerdown', (e) => {

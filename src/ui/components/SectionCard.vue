@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue';
+import { ref, watch } from 'vue';
 
 const props = withDefaults(defineProps<{
   title?: string;
@@ -13,15 +13,46 @@ const props = withDefaults(defineProps<{
 const isCollapsed = ref(props.collapsed);
 const bodyRef = ref<HTMLElement | null>(null);
 const animating = ref(false);
+// Once the user has toggled this section, ignore reactive prop changes
+// from the parent. Otherwise the watch overrides the user's choice and
+// causes inline-style desync (the original "sometimes won't collapse" bug).
+const userToggled = ref(false);
 
-watch(() => props.collapsed, (val) => { isCollapsed.value = val; });
+watch(() => props.collapsed, (val) => {
+  if (userToggled.value) return;
+  isCollapsed.value = val;
+});
+
+function clearInlineStyles(el: HTMLElement) {
+  el.style.maxHeight = '';
+  el.style.overflow = '';
+  el.style.transition = '';
+}
 
 function toggle() {
   if (!props.collapsible || animating.value) return;
   const el = bodyRef.value;
-  if (!el) { isCollapsed.value = !isCollapsed.value; return; }
+  if (!el) { isCollapsed.value = !isCollapsed.value; userToggled.value = true; return; }
 
+  userToggled.value = true;
   animating.value = true;
+
+  // Safety net: if transitionend never fires (e.g. element gets
+  // hidden by parent re-render mid-animation), this guarantees we
+  // don't get stuck with animating=true blocking all future clicks.
+  const safety = setTimeout(() => {
+    clearInlineStyles(el);
+    if (isCollapsed.value) el.style.display = 'none';
+    animating.value = false;
+  }, 400);
+
+  function finish(collapsed: boolean) {
+    clearTimeout(safety);
+    clearInlineStyles(el!);
+    if (collapsed) el!.style.display = 'none';
+    isCollapsed.value = collapsed;
+    animating.value = false;
+  }
 
   if (isCollapsed.value) {
     // Expand: measure full height, animate from 0
@@ -29,18 +60,11 @@ function toggle() {
     el.style.overflow = 'hidden';
     const height = el.scrollHeight;
     el.style.maxHeight = '0px';
-    // Force reflow
-    void el.offsetHeight;
+    void el.offsetHeight; // force reflow
     el.style.transition = 'max-height 0.25s ease';
     el.style.maxHeight = height + 'px';
     isCollapsed.value = false;
-    el.addEventListener('transitionend', function handler() {
-      el.removeEventListener('transitionend', handler);
-      el.style.maxHeight = '';
-      el.style.overflow = '';
-      el.style.transition = '';
-      animating.value = false;
-    }, { once: true });
+    el.addEventListener('transitionend', () => finish(false), { once: true });
   } else {
     // Collapse: animate from current height to 0
     const height = el.scrollHeight;
@@ -49,15 +73,7 @@ function toggle() {
     void el.offsetHeight;
     el.style.transition = 'max-height 0.25s ease';
     el.style.maxHeight = '0px';
-    el.addEventListener('transitionend', function handler() {
-      el.removeEventListener('transitionend', handler);
-      el.style.maxHeight = '';
-      el.style.overflow = '';
-      el.style.transition = '';
-      el.style.display = 'none';
-      isCollapsed.value = true;
-      animating.value = false;
-    }, { once: true });
+    el.addEventListener('transitionend', () => finish(true), { once: true });
   }
 }
 </script>

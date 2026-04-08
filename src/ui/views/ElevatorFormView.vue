@@ -360,7 +360,6 @@ watch(editingName, (val) => {
   if (val) nextTick(() => nameInputRef.value?.focus());
 });
 
-const editingRate = ref<string | null>(null);
 const mainRateCells = computed(() => [
   { key: 'loadingRate', label: t('calc.loadingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => form.loadingRate, set: (v: string) => { form.loadingRate = parseFloat(v.replace(',', '.')) || null; } },
   { key: 'dryingRate', label: t('calc.dryingRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonnePercent'), model: () => form.dryingRate, set: (v: string) => { form.dryingRate = parseFloat(v.replace(',', '.')) || null; } },
@@ -370,20 +369,6 @@ const mainRateCells = computed(() => [
   { key: 'logisticsRate', label: t('calc.logisticsRate'), unit: nf.currencySymbol.value + t('calc.unitPerTonne'), model: () => form.logisticsRate, set: (v: string) => { form.logisticsRate = parseFloat(v.replace(',', '.')) || null; } },
   { key: 'additionalCosts', label: t('calc.additionalCosts'), unit: nf.currencySymbol.value, model: () => form.additionalCosts, set: (v: string) => { form.additionalCosts = parseFloat(v.replace(',', '.')) || null; } },
 ]);
-
-function toggleRateEdit(key: string) {
-  if (editingRate.value === key) {
-    editingRate.value = null;
-    return;
-  }
-  editingRate.value = key;
-  nextTick(() => {
-    nextTick(() => {
-      const el = document.querySelector(`.rate-cell-input[data-key="${key}"]`) as HTMLInputElement | null;
-      if (el) { el.focus(); el.select(); }
-    });
-  });
-}
 
 async function cancel() {
   // Rollback culture prices to original state if editing
@@ -563,19 +548,18 @@ onBeforeRouteLeave(async (_to, _from, next) => {
       <!-- Rates — compact 2-column grid -->
       <SectionCard :title="t('calc.rates')">
         <div class="rate-grid">
-          <div v-for="rc in mainRateCells" :key="rc.key" class="rate-cell" :class="{ 'rate-cell--active': (rc.model() ?? 0) > 0 }" @click="toggleRateEdit(rc.key)">
+          <label v-for="rc in mainRateCells" :key="rc.key" class="rate-cell" :class="{ 'rate-cell--active': (rc.model() ?? 0) > 0 }">
             <span class="rate-cell-name">{{ rc.label }}</span>
-            <template v-if="editingRate === rc.key">
-              <input type="text" inputmode="decimal" class="rate-cell-input" :data-key="rc.key"
-                :value="rc.model() || ''"
-                @input="rc.set(($event.target as HTMLInputElement).value)"
-                @keydown.enter="editingRate = null"
-                @blur="editingRate = null"
-                @click.stop
-              />
-            </template>
-            <span v-else class="rate-cell-display">{{ (rc.model() ?? 0) > 0 ? nf.formatNumber(rc.model()!, 2) : '—' }} <span class="rate-cell-unit">{{ rc.unit }}</span></span>
-          </div>
+            <span class="rate-cell-display">{{ (rc.model() ?? 0) > 0 ? nf.formatNumber(rc.model()!, 2) : '—' }} <span class="rate-cell-unit">{{ rc.unit }}</span></span>
+            <input
+              type="text"
+              inputmode="decimal"
+              class="rate-cell-input"
+              :value="rc.model() || ''"
+              @input="rc.set(($event.target as HTMLInputElement).value)"
+              @focus="($event.target as HTMLInputElement).select()"
+            />
+          </label>
         </div>
         <label class="auto-update-toggle">
           <input type="checkbox" v-model="form.autoUpdateRates" />
@@ -665,22 +649,20 @@ onBeforeRouteLeave(async (_to, _from, next) => {
         >
           <div class="culture-rates-hint">{{ t('elevators.cultureRatesHint') }}</div>
           <div class="rate-grid">
-            <div v-for="rateKey in ['loadingRate','dryingRate','cleaningRate','storageRate','unloadingRate'] as const" :key="rateKey"
+            <label v-for="rateKey in ['loadingRate','dryingRate','cleaningRate','storageRate','unloadingRate'] as const" :key="rateKey"
               class="rate-cell" :class="{ 'rate-cell--active': (cultureRates[culture.id]?.[rateKey] ?? 0) > 0 }"
-              @click="toggleRateEdit(culture.id + '_' + rateKey)"
             >
               <span class="rate-cell-name">{{ t('calc.' + rateKey) }}</span>
-              <template v-if="editingRate === culture.id + '_' + rateKey">
-                <input type="text" inputmode="decimal" class="rate-cell-input" :data-key="culture.id + '_' + rateKey"
-                  :value="cultureRates[culture.id]?.[rateKey] || ''"
-                  @input="ensureCultureRates(culture.id)[rateKey] = parseFloat(($event.target as HTMLInputElement).value.replace(',','.')) || null"
-                  @keydown.enter="editingRate = null"
-                  @blur="editingRate = null"
-                  @click.stop
-                />
-              </template>
-              <span v-else class="rate-cell-display">{{ (cultureRates[culture.id]?.[rateKey] ?? 0) > 0 ? nf.formatNumber(cultureRates[culture.id]![rateKey]!, 2) : String(form[rateKey] ?? '—') }} <span class="rate-cell-unit">{{ rateKey === 'loadingRate' || rateKey === 'unloadingRate' ? nf.currencySymbol.value + t('calc.unitPerTonne') : rateKey === 'storageRate' ? nf.currencySymbol.value + t('calc.unitPerTonneDay') : nf.currencySymbol.value + t('calc.unitPerTonnePercent') }}</span></span>
-            </div>
+              <span class="rate-cell-display">{{ (cultureRates[culture.id]?.[rateKey] ?? 0) > 0 ? nf.formatNumber(cultureRates[culture.id]![rateKey]!, 2) : String(form[rateKey] ?? '—') }} <span class="rate-cell-unit">{{ rateKey === 'loadingRate' || rateKey === 'unloadingRate' ? nf.currencySymbol.value + t('calc.unitPerTonne') : rateKey === 'storageRate' ? nf.currencySymbol.value + t('calc.unitPerTonneDay') : nf.currencySymbol.value + t('calc.unitPerTonnePercent') }}</span></span>
+              <input
+                type="text"
+                inputmode="decimal"
+                class="rate-cell-input"
+                :value="cultureRates[culture.id]?.[rateKey] || ''"
+                @input="ensureCultureRates(culture.id)[rateKey] = parseFloat(($event.target as HTMLInputElement).value.replace(',','.')) || null"
+                @focus="($event.target as HTMLInputElement).select()"
+              />
+            </label>
           </div>
         </SectionCard>
       </template>
@@ -1029,6 +1011,18 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   background: var(--color-input-bg);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.rate-cell:focus-within {
+  border-color: var(--color-primary);
+}
+.rate-cell:focus-within .rate-cell-display {
+  display: none;
+}
+.rate-cell-input {
+  display: none;
+}
+.rate-cell:focus-within .rate-cell-input {
+  display: block;
 }
 .rate-cell--active {
   border-color: var(--color-primary);
