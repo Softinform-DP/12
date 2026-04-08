@@ -15,7 +15,6 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { useConfirmSheet } from '../composables/useConfirmSheet';
 import { paywall } from '../../services/Paywall';
 import { ledgerPdfExport } from '../../services/LedgerPdfExport';
-import { exportService } from '../../services/ExportService';
 import { calculateCumulativeStorageCost, type StorageCostOperation } from '../../services/CumulativeStorageService';
 import type { GrainOperation } from '../../domain/interfaces/types';
 
@@ -73,9 +72,11 @@ function calcCreditedWeight(physW: number, hum: number, mix: number, baseH: numb
 function getBaseIndicators(elevatorId: string, cultureName: string) {
   const culture = cultureStore.cultures.find(c => c.name === cultureName);
   const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
+  // Priority: elevator per-culture override → culture default → elevator general → fallback
+  const perCulture = culture && elevator?.cultureBaseIndicators?.[culture.id];
   return {
-    baseHumidity: elevator?.baseHumidity ?? culture?.baseHumidity ?? 14,
-    baseMixin: elevator?.baseMixin ?? culture?.baseMixin ?? 2,
+    baseHumidity: perCulture?.baseHumidity || culture?.baseHumidity || elevator?.baseHumidity || 14,
+    baseMixin: perCulture?.baseMixin || culture?.baseMixin || elevator?.baseMixin || 2,
   };
 }
 
@@ -487,14 +488,23 @@ function openLedgerPreview(bal: GrainBalance) {
 async function previewShare() {
   const data = getPreviewData();
   if (!data) return;
-  const text = ledgerPdfExport.formatAsText(data.bal, data.ops, settings.language, nf.currencySymbol.value);
-  await exportService.share(text);
+  try {
+    await ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
+  } catch (e) {
+    console.error('Form 36 PDF share failed:', e);
+    toast.show(t('common.error'), 'error');
+  }
 }
 
-function previewPdf() {
+async function previewPdf() {
   const data = getPreviewData();
   if (!data) return;
-  ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
+  try {
+    await ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
+  } catch (e) {
+    console.error('Form 36 PDF generate failed:', e);
+    toast.show(t('common.error'), 'error');
+  }
 }
 
 async function archiveBalance(elevatorId: string, elevatorName: string, cultureName: string) {
@@ -941,13 +951,21 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .cost-val--bold { font-weight: 700; }
 .cost-days { font-size: 11px; opacity: 0.7; }
 .cost-row--basis { margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--color-border); }
-.cost-row--profit .cost-val { color: #2e7d32; }
-.cost-row--loss .cost-val { color: #d32f2f; }
 .cost-row--profit, .cost-row--loss {
   margin-top: 4px; padding: 4px 6px; border-radius: 4px;
 }
 .cost-row--profit { background: #e8f5e9; }
 .cost-row--loss { background: #ffebee; }
+.cost-row--profit .cost-label,
+.cost-row--profit .cost-val { color: #1b5e20; }
+.cost-row--loss .cost-label,
+.cost-row--loss .cost-val { color: #b71c1c; }
+.theme-dark .cost-row--profit { background: rgba(76, 175, 80, 0.18); }
+.theme-dark .cost-row--loss { background: rgba(239, 83, 80, 0.18); }
+.theme-dark .cost-row--profit .cost-label,
+.theme-dark .cost-row--profit .cost-val { color: #81c784; }
+.theme-dark .cost-row--loss .cost-label,
+.theme-dark .cost-row--loss .cost-val { color: #ef9a9a; }
 
 /* Base indicators info */
 .base-info {

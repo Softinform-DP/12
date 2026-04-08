@@ -1,12 +1,33 @@
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import type { GrainOperation } from '../domain/interfaces/types';
 import type { GrainBalance } from '../ui/stores/useGrainLedgerStore';
+import fontUrl from '../assets/DejaVuSans.ttf?url';
 
 /**
- * Generates a printable HTML report styled after Form 36
- * (Книга кількісно-якісного обліку зерна).
- * Adapted for GrainCheck ledger data.
+ * Generates a Form 36 report (Книга кількісно-якісного обліку зерна) as a real PDF
+ * using jsPDF + autoTable. Cyrillic supported via embedded DejaVu Sans font.
  */
 export class LedgerPdfExport {
+  private fontBase64: string | null = null;
+
+  private async loadFont(): Promise<string> {
+    if (this.fontBase64) return this.fontBase64;
+    const response = await fetch(fontUrl);
+    const buffer = await response.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    this.fontBase64 = btoa(binary);
+    return this.fontBase64;
+  }
+
+  private async initFont(doc: jsPDF): Promise<void> {
+    const base64 = await this.loadFont();
+    doc.addFileToVFS('DejaVuSans.ttf', base64);
+    doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
+    doc.setFont('DejaVuSans', 'normal');
+  }
 
   private escapeHtml(str: string): string {
     return str
@@ -92,28 +113,228 @@ export class LedgerPdfExport {
     return lines.join('\n');
   }
 
-  generate(
+  async generate(
     balance: GrainBalance,
     operations: GrainOperation[],
     locale: string = 'uk',
     currencySymbol: string = '',
-  ): void {
-    const html = this.buildHtml(balance, operations, locale, currencySymbol);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const printWindow = window.open(url, '_blank');
+  ): Promise<void> {
+    // A4 landscape — Form 36 has 13 columns, needs wide page
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+    await this.initFont(doc);
 
-    if (!printWindow) {
-      URL.revokeObjectURL(url);
-      return;
+    const L = this.getLabels(locale);
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'ru' ? 'ru-RU' : 'kk-KZ';
+    const cur = currencySymbol ? ` ${currencySymbol}` : '';
+    const fmt = (n: number, d = 3) => n.toFixed(d);
+
+    const sorted = [...operations].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt),
+    );
+
+    // Header
+    doc.setFontSize(14);
+    doc.setTextColor(46, 125, 50);
+    doc.text(`GrainCheck — ${L.formTitle}`, 10, 12);
+    doc.setFontSize(8);
+    doc.setTextColor(120, 120, 120);
+    doc.text(L.formLabel, 287 - 10, 12, { align: 'right' });
+
+    // Meta
+    doc.setFontSize(9);
+    doc.setTextColor(33, 33, 33);
+    const firstDate = sorted.length > 0 ? this.formatDate(sorted[0].date, localeTag) : '—';
+    const lastDate = sorted.length > 0 ? this.formatDate(sorted[sorted.length - 1].date, localeTag) : '—';
+    doc.text(`${L.elevator}: ${balance.elevatorName}`, 10, 20);
+    doc.text(`${L.culture}: ${balance.cultureName}`, 100, 20);
+    doc.text(`${L.period}: ${firstDate} — ${lastDate}`, 190, 20);
+    doc.text(`${L.operations}: ${sorted.length}`, 10, 25);
+    if (balance.avgPricePerTonne > 0) {
+      doc.text(`${L.avgPrice}: ${balance.avgPricePerTonne.toFixed(2)}${cur}/${L.tonnes}`, 100, 25);
+    }
+    if (balance.totalValue > 0) {
+      doc.text(`${L.totalValue}: ${balance.totalValue.toFixed(2)}${cur}`, 190, 25);
     }
 
-    const cleanup = () => { try { URL.revokeObjectURL(url); } catch { /* already revoked */ } };
-    printWindow.onload = () => {
-      printWindow.print();
-      cleanup();
-    };
-    setTimeout(cleanup, 10000);
+    // Build table data
+    let runCredited = 0;
+    let totalReceiptPhys = 0;
+    let totalReceiptCred = 0;
+    let totalExpensePhys = 0;
+    let totalExpenseCred = 0;
+
+    const body = sorted.map(op => {
+      const isReceipt = op.type === 'receipt';
+      const isDispatch = op.type === 'dispatch';
+      const typeLabel = L[`op_${op.type}`] || op.type;
+
+      let rHum = '', rMix = '', rPhys = '', rCred = '';
+      let eHum = '', eMix = '', ePhys = '', eCred = '';
+
+      if (isReceipt) {
+        rHum = op.humidity !== undefined ? op.humidity.toFixed(1) : '';
+        rMix = op.mixin !== undefined ? op.mixin.toFixed(1) : '';
+        rPhys = fmt(op.physicalWeight);
+        rCred = fmt(op.creditedWeight);
+        runCredited += op.creditedWeight;
+        totalReceiptPhys += op.physicalWeight;
+        totalReceiptCred += op.creditedWeight;
+      } else if (isDispatch) {
+        eHum = op.humidity !== undefined ? op.humidity.toFixed(1) : '';
+        eMix = op.mixin !== undefined ? op.mixin.toFixed(1) : '';
+        ePhys = fmt(op.physicalWeight);
+        eCred = fmt(op.creditedWeight);
+        runCredited -= op.creditedWeight;
+        totalExpensePhys += op.physicalWeight;
+        totalExpenseCred += op.creditedWeight;
+      } else {
+        // adjustment
+        if (op.creditedWeight >= 0) {
+          rPhys = fmt(op.physicalWeight);
+          rCred = fmt(op.creditedWeight);
+          totalReceiptPhys += op.physicalWeight;
+          totalReceiptCred += op.creditedWeight;
+        } else {
+          ePhys = fmt(Math.abs(op.physicalWeight));
+          eCred = fmt(Math.abs(op.creditedWeight));
+          totalExpensePhys += Math.abs(op.physicalWeight);
+          totalExpenseCred += Math.abs(op.creditedWeight);
+        }
+        runCredited += op.creditedWeight;
+      }
+
+      const price = op.pricePerTonne && op.pricePerTonne > 0 ? op.pricePerTonne.toFixed(2) : '';
+
+      return [
+        this.formatDate(op.date, localeTag),
+        typeLabel,
+        rHum, rMix, rPhys, rCred,
+        eHum, eMix, ePhys, eCred,
+        fmt(runCredited),
+        price,
+        op.note || '',
+      ];
+    });
+
+    // Summary row
+    body.push([
+      L.total, '',
+      '', '', fmt(totalReceiptPhys), fmt(totalReceiptCred),
+      '', '', fmt(totalExpensePhys), fmt(totalExpenseCred),
+      fmt(runCredited),
+      '', '',
+    ]);
+
+    autoTable(doc, {
+      startY: 32,
+      head: [
+        [
+          { content: L.date, rowSpan: 2 },
+          { content: L.opType, rowSpan: 2 },
+          { content: L.receipt, colSpan: 4 },
+          { content: L.expense, colSpan: 4 },
+          { content: `${L.balance}\n${L.credShort}`, rowSpan: 2 },
+          { content: `${L.price}${cur ? `\n${cur.trim()}/${L.tonnes}` : ''}`, rowSpan: 2 },
+          { content: L.note, rowSpan: 2 },
+        ],
+        [
+          L.humShort, L.mixShort, L.physShort, L.credShort,
+          L.humShort, L.mixShort, L.physShort, L.credShort,
+        ],
+      ],
+      body,
+      theme: 'grid',
+      styles: {
+        font: 'DejaVuSans',
+        fontSize: 7,
+        cellPadding: 1.5,
+        lineColor: [200, 200, 200],
+        lineWidth: 0.1,
+      },
+      headStyles: {
+        font: 'DejaVuSans',
+        fillColor: [232, 245, 233],
+        textColor: [46, 125, 50],
+        fontSize: 7,
+        halign: 'center',
+        valign: 'middle',
+      },
+      columnStyles: {
+        0: { cellWidth: 18 },  // date
+        1: { cellWidth: 22 },  // type
+        2: { cellWidth: 12, halign: 'right' }, // receipt humidity
+        3: { cellWidth: 12, halign: 'right' }, // receipt mixin
+        4: { cellWidth: 18, halign: 'right' }, // receipt phys
+        5: { cellWidth: 18, halign: 'right' }, // receipt cred
+        6: { cellWidth: 12, halign: 'right' }, // expense humidity
+        7: { cellWidth: 12, halign: 'right' }, // expense mixin
+        8: { cellWidth: 18, halign: 'right' }, // expense phys
+        9: { cellWidth: 18, halign: 'right' }, // expense cred
+        10: { cellWidth: 22, halign: 'right', fontStyle: 'normal' }, // balance
+        11: { cellWidth: 16, halign: 'right' }, // price
+        12: { cellWidth: 'auto' }, // note
+      },
+      didParseCell: (data) => {
+        // Highlight summary row
+        if (data.row.index === body.length - 1 && data.section === 'body') {
+          data.cell.styles.fillColor = [240, 247, 240];
+          data.cell.styles.textColor = [46, 125, 50];
+        }
+      },
+    });
+
+    // Footer
+    const pageHeight = doc.internal.pageSize.getHeight();
+    doc.setFontSize(7);
+    doc.setTextColor(180, 180, 180);
+    doc.text('GrainCheck — graincheck.app', 287 / 2, pageHeight - 5, { align: 'center' });
+
+    const pdfBlob = doc.output('blob');
+    await this.sharePdf(pdfBlob, `Form36-${balance.elevatorName}-${balance.cultureName}.pdf`);
+  }
+
+  private async sharePdf(blob: Blob, fileName: string): Promise<void> {
+    try {
+      const { Capacitor, registerPlugin } = await import('@capacitor/core');
+      if (Capacitor.isNativePlatform()) {
+        const { Filesystem, Directory } = await import('@capacitor/filesystem');
+
+        const arrayBuffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const base64 = btoa(binary);
+
+        await Filesystem.deleteFile({ path: fileName, directory: Directory.Cache }).catch(() => {});
+        const result = await Filesystem.writeFile({
+          path: fileName,
+          data: base64,
+          directory: Directory.Cache,
+        });
+
+        if (Capacitor.getPlatform() === 'android') {
+          const SimpleShare = registerPlugin<{
+            shareFile(opts: { path: string; mimeType: string }): Promise<void>;
+          }>('SimpleShare');
+          const path = result.uri.replace('file://', '');
+          await SimpleShare.shareFile({ path, mimeType: 'application/pdf' });
+        } else {
+          const { Share } = await import('@capacitor/share');
+          await Share.share({ title: 'GrainCheck', url: result.uri });
+        }
+        return;
+      }
+    } catch (e) {
+      console.error('Native PDF share failed:', e);
+    }
+
+    // Web fallback
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
   buildHtml(

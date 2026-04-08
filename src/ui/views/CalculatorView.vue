@@ -249,8 +249,50 @@ watch(
   { deep: true }
 );
 
+// Debounced auto-persist of grain price to elevator/culture
+// (so leaving the screen or switching tabs doesn't lose the edit)
+let pricePersistTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  () => calc.grainPrice,
+  (newPrice) => {
+    if (newPrice <= 0 || !calc.selectedCultureName) return;
+    if (pricePersistTimer) clearTimeout(pricePersistTimer);
+    pricePersistTimer = setTimeout(async () => {
+      const culture = cultureStore.cultures.find(c => c.name === calc.selectedCultureName);
+      if (!culture) return;
+      if (calc.selectedElevatorId) {
+        const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
+        if (elevator?.autoUpdatePrices) {
+          const cp = { ...(elevator.culturePrices ?? {}), [culture.id]: newPrice };
+          await elevatorStore.update(elevator.id, { culturePrices: cp });
+        }
+      } else if (settings.autoUpdateCulturePrices) {
+        await cultureStore.addPrice(culture.id, newPrice);
+      }
+    }, 800);
+  },
+);
+
 onUnmounted(() => {
   if (calcTimer) clearTimeout(calcTimer);
+  if (pricePersistTimer) {
+    clearTimeout(pricePersistTimer);
+    // Flush any pending persist
+    if (calc.grainPrice > 0 && calc.selectedCultureName) {
+      const culture = cultureStore.cultures.find(c => c.name === calc.selectedCultureName);
+      if (culture) {
+        if (calc.selectedElevatorId) {
+          const elevator = elevatorStore.elevators.find(e => e.id === calc.selectedElevatorId);
+          if (elevator?.autoUpdatePrices) {
+            const cp = { ...(elevator.culturePrices ?? {}), [culture.id]: calc.grainPrice };
+            elevatorStore.update(elevator.id, { culturePrices: cp });
+          }
+        } else if (settings.autoUpdateCulturePrices) {
+          cultureStore.addPrice(culture.id, calc.grainPrice);
+        }
+      }
+    }
+  }
 });
 
 const processingOrderOptions = computed(() => [

@@ -730,7 +730,12 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 <style scoped>
 .elevator-form-view {
   padding: 12px;
-  padding-bottom: 100px;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.elevator-form-view > * {
+  min-width: 0;
 }
 .form-header {
   margin-bottom: 10px;
@@ -939,7 +944,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 .ec-base-form {
   margin-bottom: 8px; padding: 8px; background: var(--color-secondary-bg); border-radius: 8px;
 }
-.ec-base-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.ec-base-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
 .ec-base-form-field { min-width: 0; }
 .ec-base-form-label { display: block; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 2px; }
 .ec-base-form-input {
@@ -1010,7 +1015,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 }
 .rate-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
 }
 .rate-cell {
