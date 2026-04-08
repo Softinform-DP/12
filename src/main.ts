@@ -32,44 +32,66 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // iOS native setup: status bar styling + keyboard handling
+  // Native setup: iOS status bar + keyboard styling, plus
+  // keyboardDidShow listener (works on iOS AND Android Capacitor)
+  // to scroll the focused input into view at the EXACT moment the
+  // WebView resize completes — more reliable than guessing with
+  // setTimeout (which fired before the WebView was actually shrunk).
   try {
     const { Capacitor } = await import('@capacitor/core');
-    if (Capacitor.getPlatform() === 'ios') {
-      // Status bar: green background, light icons, NOT overlaying webview
-      const { StatusBar, Style } = await import('@capacitor/status-bar');
-      await StatusBar.setOverlaysWebView({ overlay: false });
-      await StatusBar.setStyle({ style: Style.Light });
-      await StatusBar.setBackgroundColor({ color: '#2E7D32' });
+    if (Capacitor.isNativePlatform()) {
+      const { Keyboard } = await import('@capacitor/keyboard');
 
-      // Hide system keyboard accessory bar
-      // Use Default keyboard style — adapts to user's iOS system theme
-      const { Keyboard, KeyboardStyle } = await import('@capacitor/keyboard');
-      await Keyboard.setAccessoryBarVisible({ isVisible: false });
-      await Keyboard.setStyle({ style: KeyboardStyle.Default });
+      // iOS-only: status bar + keyboard accessory + style
+      if (Capacitor.getPlatform() === 'ios') {
+        const { StatusBar, Style } = await import('@capacitor/status-bar');
+        await StatusBar.setOverlaysWebView({ overlay: false });
+        await StatusBar.setStyle({ style: Style.Light });
+        await StatusBar.setBackgroundColor({ color: '#2E7D32' });
+
+        const { KeyboardStyle } = await import('@capacitor/keyboard');
+        await Keyboard.setAccessoryBarVisible({ isVisible: false });
+        await Keyboard.setStyle({ style: KeyboardStyle.Default });
+      }
+
+      // Both platforms: scroll focused input into view AFTER the
+      // keyboard is fully shown and the WebView is resized.
+      Keyboard.addListener('keyboardDidShow', () => {
+        scrollLastFocusedIntoView();
+      });
+    } else {
+      // Browser/dev fallback: no Capacitor Keyboard event available,
+      // best-effort with a setTimeout aligned to typical mobile keyboard timing.
+      document.addEventListener('focusin', () => {
+        setTimeout(scrollLastFocusedIntoView, 300);
+      }, { passive: true });
     }
   } catch { /* native plugins not critical */ }
 
   // Auto-scroll focused input into view when keyboard appears.
-  // Capacitor's native resize shrinks the WebView but doesn't
-  // auto-scroll the focused input — we do it manually after the
-  // keyboard animation finishes (~250ms on iOS).
+  //
+  // Capacitor's native resize shrinks the WebView, but doesn't
+  // auto-scroll the focused input. We track the last focused
+  // element here, then scroll to it from the keyboardDidShow
+  // listener below (registered inside the native setup block).
   //
   // IMPORTANT: when the input is wrapped in a <label> (rate-cell
   // pattern from Bug 3 fix), the input itself has width:0;opacity:0
   // until :focus-within applies. scrollIntoView on a 0-size element
-  // gives an unstable target position. Scroll to the parent <label>
-  // instead — it has the real layout box the user actually tapped.
+  // gives an unstable target position — we walk up to the label.
+  let lastFocused: HTMLElement | null = null;
   document.addEventListener('focusin', (e) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
     if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
-    const scrollTarget = (target.closest('label') as HTMLElement | null) ?? target;
-    setTimeout(() => {
-      try { scrollTarget.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-      catch { /* older browsers without smooth */ }
-    }, 300);
+    lastFocused = (target.closest('label') as HTMLElement | null) ?? target;
   }, { passive: true });
+
+  function scrollLastFocusedIntoView() {
+    if (!lastFocused || !lastFocused.isConnected) return;
+    try { lastFocused.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    catch { /* older browsers without smooth */ }
+  }
 
   // Universal tap-outside-to-dismiss-keyboard pattern
   // (works on iOS Notes, Settings, every modern app)
