@@ -25,7 +25,11 @@ export class LedgerPdfExport {
   private async initFont(doc: jsPDF): Promise<void> {
     const base64 = await this.loadFont();
     doc.addFileToVFS('DejaVuSans.ttf', base64);
+    // Register the same font file for both normal and bold styles.
+    // jsPDF-autoTable uses 'bold' for headers by default; without this
+    // registration the header falls back to Helvetica which has no Cyrillic.
     doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
+    doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'bold');
     doc.setFont('DejaVuSans', 'normal');
   }
 

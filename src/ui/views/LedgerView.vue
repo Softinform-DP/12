@@ -496,17 +496,6 @@ async function previewShare() {
   }
 }
 
-async function previewPdf() {
-  const data = getPreviewData();
-  if (!data) return;
-  try {
-    await ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
-  } catch (e) {
-    console.error('Form 36 PDF generate failed:', e);
-    toast.show(t('common.error'), 'error');
-  }
-}
-
 async function archiveBalance(elevatorId: string, elevatorName: string, cultureName: string) {
   const ok = await confirm({
     title: t('ledger.confirmArchive', { elevator: elevatorName, culture: cultureName }),
@@ -891,13 +880,9 @@ const showGeneralButtons = computed(() => !expandedKey.value);
     <BottomSheet :open="previewOpen" :title="t('ledger.preview')" @close="previewOpen = false">
       <iframe class="preview-frame" :srcdoc="previewHtml" sandbox="allow-same-origin"></iframe>
       <div class="preview-actions">
-        <button class="btn btn-outline" @click="previewShare()">
+        <button class="btn btn-primary" @click="previewShare()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
           {{ t('common.share') }}
-        </button>
-        <button class="btn btn-primary" @click="previewPdf()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          {{ t('common.pdf') }}
         </button>
       </div>
     </BottomSheet>

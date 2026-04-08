@@ -24,7 +24,9 @@ export class PdfExport {
   private async initFont(doc: jsPDF): Promise<void> {
     const base64 = await this.loadFont();
     doc.addFileToVFS('DejaVuSans.ttf', base64);
+    // Register for both styles so any 'bold' lookup doesn't fall back to Helvetica
     doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
+    doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'bold');
     doc.setFont('DejaVuSans', 'normal');
   }
 
