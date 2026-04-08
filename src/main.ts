@@ -54,10 +54,26 @@ async function bootstrap() {
         await Keyboard.setStyle({ style: KeyboardStyle.Default });
       }
 
-      // Both platforms: scroll focused input into view AFTER the
-      // keyboard is fully shown and the WebView is resized.
-      Keyboard.addListener('keyboardDidShow', () => {
-        scrollLastFocusedIntoView();
+      // Both platforms: when keyboard appears, give the scroll
+      // container an extra bottom padding equal to the keyboard
+      // height. Without this, fields near the bottom of a page
+      // can't be scrolled to center because there's no virtual
+      // room below them — the scroll container is already at its
+      // max scrollTop. The padding creates that room.
+      Keyboard.addListener('keyboardDidShow', (info) => {
+        const main = document.querySelector('.app-content') as HTMLElement | null;
+        if (main) {
+          const h = (info && typeof info.keyboardHeight === 'number' && info.keyboardHeight > 0)
+            ? info.keyboardHeight
+            : 320;
+          main.style.paddingBottom = h + 'px';
+        }
+        // Scroll on next frame so the new padding is laid out first
+        requestAnimationFrame(() => scrollLastFocusedIntoView());
+      });
+      Keyboard.addListener('keyboardDidHide', () => {
+        const main = document.querySelector('.app-content') as HTMLElement | null;
+        if (main) main.style.paddingBottom = '';
       });
     } else {
       // Browser/dev fallback: no Capacitor Keyboard event available,
