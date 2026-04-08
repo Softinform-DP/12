@@ -54,12 +54,19 @@ async function bootstrap() {
   // Capacitor's native resize shrinks the WebView but doesn't
   // auto-scroll the focused input — we do it manually after the
   // keyboard animation finishes (~250ms on iOS).
+  //
+  // IMPORTANT: when the input is wrapped in a <label> (rate-cell
+  // pattern from Bug 3 fix), the input itself has width:0;opacity:0
+  // until :focus-within applies. scrollIntoView on a 0-size element
+  // gives an unstable target position. Scroll to the parent <label>
+  // instead — it has the real layout box the user actually tapped.
   document.addEventListener('focusin', (e) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
     if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
+    const scrollTarget = (target.closest('label') as HTMLElement | null) ?? target;
     setTimeout(() => {
-      try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      try { scrollTarget.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
       catch { /* older browsers without smooth */ }
     }, 300);
   }, { passive: true });
