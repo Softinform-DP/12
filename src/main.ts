@@ -42,10 +42,11 @@ async function bootstrap() {
       await StatusBar.setStyle({ style: Style.Light });
       await StatusBar.setBackgroundColor({ color: '#2E7D32' });
 
-      // Hide system keyboard accessory bar + force light keyboard style
+      // Hide system keyboard accessory bar
+      // Use Default keyboard style — adapts to user's iOS system theme
       const { Keyboard, KeyboardStyle } = await import('@capacitor/keyboard');
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
-      await Keyboard.setStyle({ style: KeyboardStyle.Light });
+      await Keyboard.setStyle({ style: KeyboardStyle.Default });
     }
   } catch { /* native plugins not critical */ }
 

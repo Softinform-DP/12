@@ -86,13 +86,20 @@ class PaywallService {
   readonly isFree: ComputedRef<boolean> = computed(() => this._tier.value === 'free');
   readonly isTrial: ComputedRef<boolean> = computed(() => this._tier.value === 'trial');
 
-  /** Days remaining in trial (0 if not on trial) */
+  /**
+   * Days remaining in trial (0 if not on trial).
+   * Calendar-based: decrements by 1 each calendar day,
+   * regardless of what time of day the trial started.
+   */
   readonly trialDaysLeft: ComputedRef<number> = computed(() => {
     if (this._tier.value !== 'trial' || !this._trialStartedAt.value) return 0;
     const start = new Date(this._trialStartedAt.value);
-    const end = new Date(start.getTime() + TRIAL_DURATION_DAYS * 86400000);
-    const left = Math.ceil((end.getTime() - Date.now()) / 86400000);
-    return Math.max(0, left);
+    const today = new Date();
+    // Strip time, compare only date components
+    const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const daysElapsed = Math.floor((todayDay - startDay) / 86400000);
+    return Math.max(0, TRIAL_DURATION_DAYS - daysElapsed);
   });
 
   get tier() { return this._tier; }
@@ -284,24 +291,30 @@ class PaywallService {
 
   /** Purchase a subscription by product ID. */
   async purchase(productId: string): Promise<boolean> {
-    // Check if we're on a real native platform
     let isNative = false;
     try {
       const { Capacitor } = await import('@capacitor/core');
       isNative = Capacitor.isNativePlatform();
     } catch { /* not capacitor */ }
 
-    // Web/dev only: stub purchase (no native plugin available)
     if (!isNative) return this.stubPurchase();
 
-    // Native: must use real StoreKit / Google Play Billing.
-    // Never silently fall back to stub on real device.
     const plugin = await getNativePurchases();
     if (!plugin) {
       throw new Error('Native purchases plugin failed to load');
     }
 
-    const result = await plugin.purchaseProduct({ productId });
+    // Wrap in 60s timeout — if user doesn't have sandbox tester logged in,
+    // or StoreKit/Play Billing hangs for any reason, we don't want the
+    // Subscribe button to be stuck on "..." forever.
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Purchase timed out — no response from store')), 60000)
+    );
+    const result = await Promise.race([
+      plugin.purchaseProduct({ productId }),
+      timeoutPromise,
+    ]);
+
     if (result && result.transactionId) {
       this._tier.value = 'pro';
       this._purchaseToken = result.transactionId;
