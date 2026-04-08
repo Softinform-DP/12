@@ -235,6 +235,11 @@ function onCultureChange(id: string) {
 // KZ regulations require physical weight storage — hide selector
 const isKZ = computed(() => settings.country === 'KZ');
 
+// Tracks whether the current calc state has been written to history
+// since the last input change. Used to avoid duplicate History entries
+// when the user does Save → Receive on the same calculation.
+const historyDirty = ref(true);
+
 // Debounced auto-calculate on any input change
 let calcTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
@@ -245,10 +250,13 @@ watch(
     calc.storageRate, calc.unloadingRate, calc.additionalCosts,
     calc.logisticsRate,
     calc.grainPriceType, calc.grainPrice,
+    calc.selectedElevatorId, calc.selectedCultureName,
   ],
   () => {
     if (calcTimer) clearTimeout(calcTimer);
     calcTimer = setTimeout(() => calc.calculate(), 150);
+    // Any input change invalidates the "already saved" status
+    historyDirty.value = true;
   },
   { deep: true }
 );
@@ -571,10 +579,23 @@ async function doSave(note?: string) {
       return;
     }
     const ok = await calc.saveToHistory(note);
+    if (ok) historyDirty.value = false;
     toast.show(t(ok ? 'common.saved' : 'common.error'), ok ? 'success' : 'error');
   } catch {
     toast.show(t('common.error'), 'error');
   }
+}
+
+// Try to also write a history entry from a Receive action.
+// Quiet on failure: receive must succeed even if history write doesn't.
+async function maybeAutoSaveHistory(note?: string): Promise<void> {
+  if (!historyDirty.value) return; // already saved this exact calc
+  try {
+    const count = await container.historyRepository.count();
+    if (!paywall.canViewHistory(count)) return; // silently skip on limit
+    const ok = await calc.saveToHistory(note);
+    if (ok) historyDirty.value = false;
+  } catch { /* don't surface — the receive itself succeeded */ }
 }
 
 const canReceive = computed(() =>
@@ -584,8 +605,11 @@ const canReceive = computed(() =>
 async function doReceiveGrain(note?: string) {
   if (!calc.result || !calc.selectedElevatorId) return;
   try {
-    // Receive is a ledger-only action.
-    // If the user wants to also save to History, they click Save explicitly.
+    // Receive writes to Ledger and ALSO to History (deduped) — so the
+    // user can later find this calculation in History without having
+    // to remember to press Save first. If the user already pressed
+    // Save just before Receive, historyDirty is false and we skip the
+    // duplicate write inside maybeAutoSaveHistory().
 
     // Check ledger limit
     if (!paywall.canAddLedgerOperation()) {
@@ -611,6 +635,10 @@ async function doReceiveGrain(note?: string) {
       serviceCostPerTonne: r.costPerCreditedTonne > 0 ? r.costPerCreditedTonne : undefined,
       note,
     });
+    if (op) {
+      // Mirror to history (deduped via historyDirty inside helper)
+      await maybeAutoSaveHistory(note);
+    }
     toast.show(t(op ? 'ledger.received' : 'common.error'), op ? 'success' : 'error');
   } catch (e) {
     if (import.meta.env.DEV) console.error('[LEDGER] error:', e);
