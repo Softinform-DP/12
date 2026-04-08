@@ -52,7 +52,7 @@ function showBadge(_path: string): boolean {
 
 <style scoped>
 .app-layout {
-  height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   width: 100%;

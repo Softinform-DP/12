@@ -42,19 +42,10 @@ async function bootstrap() {
       await StatusBar.setStyle({ style: Style.Light });
       await StatusBar.setBackgroundColor({ color: '#2E7D32' });
 
-      // Hide system keyboard accessory bar
-      const { Keyboard } = await import('@capacitor/keyboard');
+      // Hide system keyboard accessory bar + force light keyboard style
+      const { Keyboard, KeyboardStyle } = await import('@capacitor/keyboard');
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
-
-      // Dynamic body resize on keyboard show/hide.
-      // We can't rely on native resize because body has position: fixed.
-      // Setting --kb-offset CSS variable that body height uses.
-      await Keyboard.addListener('keyboardWillShow', (info) => {
-        document.documentElement.style.setProperty('--kb-offset', `${info.keyboardHeight}px`);
-      });
-      await Keyboard.addListener('keyboardWillHide', () => {
-        document.documentElement.style.setProperty('--kb-offset', '0px');
-      });
+      await Keyboard.setStyle({ style: KeyboardStyle.Light });
     }
   } catch { /* native plugins not critical */ }
 
