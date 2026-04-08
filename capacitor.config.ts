@@ -31,9 +31,9 @@ const config: CapacitorConfig = {
   ios: {
     contentInset: 'never',
     preferredContentMode: 'mobile',
-    // Match body --color-bg so the area below the keyboard
-    // (where iOS native frame ends) blends seamlessly with the app
-    backgroundColor: '#F5F5F5',
+    // Match tab-bar background (white) so the area around the keyboard
+    // (top corners + bottom strip) blends with the app menu color
+    backgroundColor: '#FFFFFF',
   },
 };
 
