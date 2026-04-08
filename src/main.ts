@@ -50,6 +50,23 @@ async function bootstrap() {
     }
   } catch { /* native plugins not critical */ }
 
+  // Universal tap-outside-to-dismiss-keyboard pattern
+  // (works on iOS Notes, Settings, every modern app)
+  document.addEventListener('pointerdown', (e) => {
+    const active = document.activeElement;
+    if (!active) return;
+    const tag = active.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
+    const target = e.target as Element | null;
+    if (!target) return;
+    // Don't dismiss if user clicks the same input or its label
+    if (active.contains(target) || target === active) return;
+    // Don't dismiss if user clicks another input (focus naturally moves)
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    if (target.closest('input, textarea, .form-input, .form-select')) return;
+    (active as HTMLElement).blur();
+  }, { passive: true });
+
   // Register service worker for offline support
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {
