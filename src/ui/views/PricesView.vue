@@ -73,6 +73,19 @@ function isElevatorPrice(culture: Culture): boolean {
   return !!ep && ep > 0;
 }
 
+/**
+ * Pick the right price-history series for the sparkline:
+ * - elevator selected with its own history → elevator-specific series
+ * - elevator selected but no history yet → fallback to general
+ * - no elevator selected → general culture history
+ * Both shapes are { price, date }[] so PriceSparkline accepts either.
+ */
+function sparklinePrices(culture: Culture): Array<{ price: number; date: string }> {
+  const elevHist = selectedElevator.value?.culturePriceHistory?.[culture.id];
+  if (elevHist && elevHist.length >= 2) return elevHist;
+  return culture.prices ?? [];
+}
+
 // ─── Inline price editing ───────────────────────────────
 const editPriceId = ref<string | null>(null);
 const editPriceValue = ref<number | null>(null);
@@ -259,7 +272,12 @@ const showHidden = ref(false);
 
           <div class="price-info">
             <span class="price-name">{{ culture.name }}</span>
-            <PriceSparkline v-if="culture.prices.length >= 2 && !selectedElevator" :prices="culture.prices" :width="60" :height="22" />
+            <PriceSparkline
+              v-if="sparklinePrices(culture).length >= 2"
+              :prices="sparklinePrices(culture)"
+              :width="60"
+              :height="22"
+            />
           </div>
 
           <div class="price-value-area">
