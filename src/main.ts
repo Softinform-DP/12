@@ -61,6 +61,11 @@ async function bootstrap() {
     }
   } catch { /* native plugins not critical */ }
 
+  // ─── DEBUG OVERLAY (temporary, for keyboard diagnostics) ───
+  // Shows live runtime values for diagnosing the keyboard layout
+  // problem. Remove this entire block once the bug is fixed.
+  installKeyboardDebugOverlay();
+
   // Universal tap-outside-to-dismiss-keyboard pattern.
   // (works on iOS Notes, Settings, every modern app)
   //
@@ -98,6 +103,62 @@ async function bootstrap() {
       // SW registration failed — app works fine without it
     });
   }
+}
+
+/**
+ * Temporary debug overlay for diagnosing the iOS keyboard layout bug.
+ * Shows live values for window/visualViewport/body/tab-bar dimensions
+ * and the focused element's bounding rect. User screenshots this with
+ * the keyboard open so we can see exactly what the layout is doing.
+ */
+function installKeyboardDebugOverlay(): void {
+  const box = document.createElement('div');
+  box.id = 'kbdebug';
+  box.style.cssText = [
+    'position:fixed', 'top:env(safe-area-inset-top,0)', 'right:0',
+    'z-index:99999', 'background:rgba(0,0,0,0.85)', 'color:#0f0',
+    'font:10px/1.3 monospace', 'padding:6px 8px',
+    'pointer-events:none', 'max-width:60vw', 'white-space:pre',
+    'border-bottom-left-radius:8px',
+  ].join(';');
+  document.body.appendChild(box);
+
+  function refresh() {
+    const vv = window.visualViewport;
+    const tab = document.querySelector('.tab-bar') as HTMLElement | null;
+    const focused = document.activeElement as HTMLElement | null;
+    const bodyH = document.body.offsetHeight;
+    const bodyStyleH = document.body.style.height || '(none)';
+    const winH = window.innerHeight;
+    const lines: string[] = [];
+    lines.push('win.innerH=' + winH);
+    if (vv) {
+      lines.push('vv.h=' + Math.round(vv.height) + ' off=' + Math.round(vv.offsetTop));
+    } else {
+      lines.push('vv=NONE');
+    }
+    lines.push('body.h=' + bodyH);
+    lines.push('body.style.h=' + bodyStyleH);
+    if (tab) {
+      const r = tab.getBoundingClientRect();
+      lines.push('tab.top=' + Math.round(r.top) + ' h=' + Math.round(r.height));
+    }
+    if (focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
+      const r = focused.getBoundingClientRect();
+      lines.push('focus.top=' + Math.round(r.top) + ' bot=' + Math.round(r.bottom));
+    }
+    box.textContent = lines.join('\n');
+  }
+
+  refresh();
+  setInterval(refresh, 250);
+  window.addEventListener('resize', refresh);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', refresh);
+    window.visualViewport.addEventListener('scroll', refresh);
+  }
+  document.addEventListener('focusin', refresh, { passive: true });
+  document.addEventListener('focusout', refresh, { passive: true });
 }
 
 bootstrap().catch((err) => {
