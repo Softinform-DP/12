@@ -42,54 +42,28 @@ async function bootstrap() {
 
   // ─── Native setup + canonical keyboard handling ───
   //
-  // After several failed attempts with scrollIntoView and various
-  // Capacitor resize modes (none of which reliably worked on iOS
-  // WKWebView), the working solution is the one used in production
-  // Capacitor+Vue apps:
+  // Strategy: shrink .app-layout via CSS variable (--kb-h), then
+  // scroll the focused element into view inside the now-shorter
+  // .app-content. This avoids:
+  //   - inline style fights (we use a CSS variable, not body.style)
+  //   - the "light line" from transform compositor layers
+  //   - the contentInset/scroll-container quirks
+  //   - the stale-offset bug when switching between fields
   //
-  //   1. Capacitor.Keyboard.resize: 'none' (we manage layout ourselves)
-  //   2. Listen to keyboardWillShow (NOT keyboardDidShow — Will fires
-  //      synchronously with the keyboard animation start, so our CSS
-  //      transition can ride along)
-  //   3. Calculate how much the focused element needs to move up
-  //   4. Apply CSS `transform: translateY(-Npx)` to .app-layout —
-  //      this is GPU-accelerated, doesn't trigger reflow, doesn't
-  //      depend on scroll containers, and moves the entire layout
-  //      including the tab-bar so both stay above the keyboard
-  //   5. On keyboardWillHide reset the transform
-  //   6. Re-apply on focusin while keyboard stays up (switching fields)
+  // Capacitor: resize 'none' so the plugin doesn't try to manage
+  // layout itself. We do everything via CSS var + scrollIntoView.
   let keyboardOpen = false;
-  let currentKbHeight = 0;
 
-  function applyKeyboardOffset() {
-    const layout = document.querySelector('.app-layout') as HTMLElement | null;
-    if (!layout) return;
+  function scrollFocusedIntoView() {
     const focused = document.activeElement as HTMLElement | null;
-    if (!focused || (focused.tagName !== 'INPUT' && focused.tagName !== 'TEXTAREA')) {
-      layout.style.transform = '';
-      return;
-    }
+    if (!focused) return;
+    if (focused.tagName !== 'INPUT' && focused.tagName !== 'TEXTAREA') return;
     // Use the wrapping <label> when available — the rate-cell input
     // is a 0×0 ghost, so its rect is unstable. The label has the
     // real layout box the user actually tapped.
     const target = (focused.closest('label') as HTMLElement | null) ?? focused;
-    const rect = target.getBoundingClientRect();
-    const visibleBottom = window.innerHeight - currentKbHeight;
-    const margin = 20;
-    if (rect.bottom + margin > visibleBottom) {
-      const offset = Math.round((rect.bottom + margin) - visibleBottom);
-      layout.style.transition = 'transform 0.25s cubic-bezier(0.32, 0, 0.68, 1)';
-      layout.style.transform = 'translateY(-' + offset + 'px)';
-    } else {
-      layout.style.transform = '';
-    }
-  }
-
-  function resetKeyboardOffset() {
-    const layout = document.querySelector('.app-layout') as HTMLElement | null;
-    if (!layout) return;
-    layout.style.transition = 'transform 0.25s cubic-bezier(0.32, 0, 0.68, 1)';
-    layout.style.transform = '';
+    try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    catch { /* very old browsers */ }
   }
 
   try {
@@ -108,23 +82,27 @@ async function bootstrap() {
       const { Keyboard } = await import('@capacitor/keyboard');
       Keyboard.addListener('keyboardWillShow', (info) => {
         keyboardOpen = true;
-        currentKbHeight = info.keyboardHeight;
-        // Defer one frame so the focused element rect is settled
-        requestAnimationFrame(applyKeyboardOffset);
+        // Shrink .app-layout via CSS variable. .app-content (flex:1)
+        // shrinks proportionally; tab-bar stays at the new bottom,
+        // above the keyboard. body bg fills the area below the layout
+        // — no light line because no compositor gap is exposed.
+        document.documentElement.style.setProperty('--kb-h', info.keyboardHeight + 'px');
+        // After the layout reflows, scroll the focused element into
+        // view inside the now-shorter .app-content scroll container.
+        requestAnimationFrame(() => requestAnimationFrame(scrollFocusedIntoView));
       });
       Keyboard.addListener('keyboardWillHide', () => {
         keyboardOpen = false;
-        currentKbHeight = 0;
-        resetKeyboardOffset();
+        document.documentElement.style.setProperty('--kb-h', '0px');
       });
     }
   } catch { /* native plugins not critical */ }
 
-  // When the user taps from one field to another while keyboard is up,
-  // keyboardWillShow does NOT fire again (keyboard stays). We re-apply
-  // the offset on focusin so the new field gets centered.
+  // Switching fields with keyboard already up: keyboardWillShow does
+  // not re-fire (keyboard stays), so we re-scroll the new field on
+  // focusin. The layout is already shrunk; just scroll inside it.
   document.addEventListener('focusin', () => {
-    if (keyboardOpen) requestAnimationFrame(applyKeyboardOffset);
+    if (keyboardOpen) requestAnimationFrame(scrollFocusedIntoView);
   }, { passive: true });
 
   // ─── DEBUG OVERLAY (temporary, for keyboard diagnostics) ───
