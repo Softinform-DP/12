@@ -40,32 +40,13 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // ─── Native setup + canonical keyboard handling ───
+  // Native setup: iOS status bar + keyboard styling.
   //
-  // Strategy: shrink .app-layout via CSS variable (--kb-h), then
-  // scroll the focused element into view inside the now-shorter
-  // .app-content. This avoids:
-  //   - inline style fights (we use a CSS variable, not body.style)
-  //   - the "light line" from transform compositor layers
-  //   - the contentInset/scroll-container quirks
-  //   - the stale-offset bug when switching between fields
-  //
-  // Capacitor: resize 'none' so the plugin doesn't try to manage
-  // layout itself. We do everything via CSS var + scrollIntoView.
-  let keyboardOpen = false;
-
-  function scrollFocusedIntoView() {
-    const focused = document.activeElement as HTMLElement | null;
-    if (!focused) return;
-    if (focused.tagName !== 'INPUT' && focused.tagName !== 'TEXTAREA') return;
-    // Use the wrapping <label> when available — the rate-cell input
-    // is a 0×0 ghost, so its rect is unstable. The label has the
-    // real layout box the user actually tapped.
-    const target = (focused.closest('label') as HTMLElement | null) ?? focused;
-    try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-    catch { /* very old browsers */ }
-  }
-
+  // Keyboard scroll-to-focused-input is handled NATIVELY by iOS Safari
+  // because Capacitor's Keyboard.resize:'body' shrinks the body element
+  // when the keyboard appears. Vue's flex layout (height:100% chain)
+  // reflows automatically, and iOS scrolls the focused input into view
+  // inside the now-shorter scroll container — no JS dance needed.
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (Capacitor.getPlatform() === 'ios') {
@@ -78,34 +59,11 @@ async function bootstrap() {
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
       await Keyboard.setStyle({ style: KeyboardStyle.Default });
     }
-    if ((await import('@capacitor/core')).Capacitor.isNativePlatform()) {
-      const { Keyboard } = await import('@capacitor/keyboard');
-      Keyboard.addListener('keyboardWillShow', (info) => {
-        keyboardOpen = true;
-        // Shrink .app-layout via CSS variable. .app-content (flex:1)
-        // shrinks proportionally; tab-bar stays at the new bottom,
-        // above the keyboard. body bg fills the area below the layout
-        // — no light line because no compositor gap is exposed.
-        document.documentElement.style.setProperty('--kb-h', info.keyboardHeight + 'px');
-        // After the layout reflows, scroll the focused element into
-        // view inside the now-shorter .app-content scroll container.
-        requestAnimationFrame(() => requestAnimationFrame(scrollFocusedIntoView));
-      });
-      Keyboard.addListener('keyboardWillHide', () => {
-        keyboardOpen = false;
-        document.documentElement.style.setProperty('--kb-h', '0px');
-      });
-    }
   } catch { /* native plugins not critical */ }
 
-  // Switching fields with keyboard already up: keyboardWillShow does
-  // not re-fire (keyboard stays), so we re-scroll the new field on
-  // focusin. The layout is already shrunk; just scroll inside it.
-  document.addEventListener('focusin', () => {
-    if (keyboardOpen) requestAnimationFrame(scrollFocusedIntoView);
-  }, { passive: true });
-
   // ─── DEBUG OVERLAY (temporary, for keyboard diagnostics) ───
+  // Shows live runtime values for diagnosing the keyboard layout
+  // problem. Remove this entire block once the bug is fixed.
   installKeyboardDebugOverlay();
 
   // Universal tap-outside-to-dismiss-keyboard pattern.

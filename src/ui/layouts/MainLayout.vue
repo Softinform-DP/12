@@ -52,16 +52,10 @@ function showBadge(_path: string): boolean {
 
 <style scoped>
 .app-layout {
-  /* Shrink the layout when the keyboard appears via a CSS variable
-     set from main.ts on Capacitor's keyboardWillShow event. Using
-     calc(100% - var) instead of inline style or transform avoids:
-     - the inline-style-being-ignored issue with position:fixed body
-     - the "light line" caused by transform exposing WebView bg below
-     - all the contentInset / scroll-container fights
-     The .app-content child is flex:1 so it naturally shrinks too,
-     and iOS auto-scrolls focused inputs into view inside it. */
-  height: calc(100% - var(--kb-h, 0px));
-  transition: height 0.25s cubic-bezier(0.32, 0, 0.68, 1);
+  /* height:100% inherits from body, which Capacitor shrinks when
+     the keyboard shows (Keyboard.resize:'body'). The whole layout
+     reflows naturally — no JS, no scroll math. */
+  height: 100%;
   display: flex;
   flex-direction: column;
   width: 100%;
