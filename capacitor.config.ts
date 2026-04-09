@@ -19,7 +19,15 @@ const config: CapacitorConfig = {
       backgroundColor: '#2E7D32',
     },
     Keyboard: {
-      resize: 'native',
+      // 'body' resize lets Capacitor shrink the body element by the
+      // keyboard height. Vue's flex layout (height:100% chain from
+      // html→body→#app→.app-layout) reflows naturally and iOS Safari
+      // does its own scroll-to-focused-input inside the shorter body.
+      // Tried 'native' first — it shrinks the WebView frame but iOS's
+      // UIScrollView refuses to auto-scroll when contentInset:'never',
+      // so the focused input stayed behind the keyboard until JS
+      // intervened. 'body' is the canonical Capacitor pattern.
+      resize: 'body',
       resizeOnFullScreen: true,
     },
   },

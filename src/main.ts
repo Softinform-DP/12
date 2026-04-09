@@ -40,125 +40,26 @@ async function bootstrap() {
   const { paywall } = await import('./services/Paywall');
   await paywall.load();
 
-  // Native setup: iOS status bar + keyboard styling, plus
-  // keyboardDidShow listener (works on iOS AND Android Capacitor)
-  // to scroll the focused input into view at the EXACT moment the
-  // WebView resize completes — more reliable than guessing with
-  // setTimeout (which fired before the WebView was actually shrunk).
+  // Native setup: iOS status bar + keyboard styling.
+  //
+  // Keyboard scroll-to-focused-input is handled NATIVELY by iOS Safari
+  // because Capacitor's Keyboard.resize:'body' shrinks the body element
+  // when the keyboard appears. Vue's flex layout (height:100% chain)
+  // reflows automatically, and iOS scrolls the focused input into view
+  // inside the now-shorter scroll container — no JS dance needed.
   try {
     const { Capacitor } = await import('@capacitor/core');
-    if (Capacitor.isNativePlatform()) {
-      const { Keyboard } = await import('@capacitor/keyboard');
+    if (Capacitor.getPlatform() === 'ios') {
+      const { StatusBar, Style } = await import('@capacitor/status-bar');
+      await StatusBar.setOverlaysWebView({ overlay: false });
+      await StatusBar.setStyle({ style: Style.Light });
+      await StatusBar.setBackgroundColor({ color: '#2E7D32' });
 
-      // iOS-only: status bar + keyboard accessory + style
-      if (Capacitor.getPlatform() === 'ios') {
-        const { StatusBar, Style } = await import('@capacitor/status-bar');
-        await StatusBar.setOverlaysWebView({ overlay: false });
-        await StatusBar.setStyle({ style: Style.Light });
-        await StatusBar.setBackgroundColor({ color: '#2E7D32' });
-
-        const { KeyboardStyle } = await import('@capacitor/keyboard');
-        await Keyboard.setAccessoryBarVisible({ isVisible: false });
-        await Keyboard.setStyle({ style: KeyboardStyle.Default });
-      }
-
-      // Both platforms: re-scroll on Capacitor's keyboardDidShow as
-      // belt-and-suspenders alongside the visualViewport listener
-      // above. Two triggers cover the case where one fires before
-      // the layout has actually settled.
-      Keyboard.addListener('keyboardDidShow', () => {
-        requestAnimationFrame(() => scrollLastFocusedIntoView());
-      });
-    } else {
-      // Browser/dev fallback: no Capacitor Keyboard event available,
-      // best-effort with a setTimeout aligned to typical mobile keyboard timing.
-      document.addEventListener('focusin', () => {
-        setTimeout(scrollLastFocusedIntoView, 300);
-      }, { passive: true });
+      const { Keyboard, KeyboardStyle } = await import('@capacitor/keyboard');
+      await Keyboard.setAccessoryBarVisible({ isVisible: false });
+      await Keyboard.setStyle({ style: KeyboardStyle.Default });
     }
   } catch { /* native plugins not critical */ }
-
-  // Auto-scroll focused input into view when keyboard appears.
-  //
-  // Capacitor's native resize shrinks the WebView, but doesn't
-  // auto-scroll the focused input. We track the last focused
-  // element here, then scroll to it from the keyboardDidShow
-  // listener below (registered inside the native setup block).
-  //
-  // IMPORTANT: when the input is wrapped in a <label> (rate-cell
-  // pattern from Bug 3 fix), the input itself has width:0;opacity:0
-  // until :focus-within applies. scrollIntoView on a 0-size element
-  // gives an unstable target position — we walk up to the label.
-  let lastFocused: HTMLElement | null = null;
-  document.addEventListener('focusin', (e) => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-    if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
-    lastFocused = (target.closest('label') as HTMLElement | null) ?? target;
-  }, { passive: true });
-
-  /**
-   * Scroll the last focused element into the actually-usable viewport.
-   *
-   * "Usable" = visualViewport MINUS overlays that sit inside it but
-   * cover the bottom of .app-content. Right now that's the bottom
-   * .tab-bar (flex-shrink:0 inside .app-layout). Without subtracting
-   * its height, fields near the tab-bar are technically "in viewport"
-   * but visually behind the tab strip until something else (like an
-   * input event triggering Vue reactivity) forces a reflow.
-   */
-  function scrollLastFocusedIntoView() {
-    if (!lastFocused || !lastFocused.isConnected) return;
-    const vv = window.visualViewport;
-    const rect = lastFocused.getBoundingClientRect();
-    const margin = 16; // breathing room around the focused element
-
-    // Subtract the bottom tab-bar height from the usable area —
-    // it sits inside the visualViewport but overlays .app-content.
-    const tabBar = document.querySelector('.tab-bar') as HTMLElement | null;
-    const tabBarH = tabBar ? tabBar.offsetHeight : 0;
-
-    if (vv) {
-      const visibleTop = vv.offsetTop;
-      const visibleBottom = vv.offsetTop + vv.height - tabBarH;
-      let delta = 0;
-      if (rect.bottom > visibleBottom - margin) {
-        delta = rect.bottom - (visibleBottom - margin);
-      } else if (rect.top < visibleTop + margin) {
-        delta = rect.top - (visibleTop + margin);
-      }
-      if (delta !== 0) {
-        const scroller =
-          (lastFocused.closest('.app-content') as HTMLElement | null) ||
-          document.scrollingElement as HTMLElement | null ||
-          document.documentElement;
-        if (scroller) {
-          scroller.scrollBy({ top: delta, behavior: 'smooth' });
-        }
-      }
-      return;
-    }
-
-    // Fallback for browsers without visualViewport (rare in 2025+)
-    try { lastFocused.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-    catch { /* very old browsers */ }
-  }
-
-  // visualViewport.resize fires whenever the visible area actually
-  // changes — guaranteed to be after the WebView has been resized,
-  // unlike Capacitor's keyboardDidShow which can fire too early on
-  // some iOS versions. We attach this immediately so it works in
-  // browser/dev mode too.
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      // Only scroll if there's still a focused input — otherwise the
-      // resize was caused by something else (rotation, zoom).
-      const active = document.activeElement;
-      if (!active) return;
-      if (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') return;
-      requestAnimationFrame(() => scrollLastFocusedIntoView());
-    });
-  }
 
   // Universal tap-outside-to-dismiss-keyboard pattern.
   // (works on iOS Notes, Settings, every modern app)

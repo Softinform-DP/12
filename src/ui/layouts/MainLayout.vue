@@ -52,7 +52,10 @@ function showBadge(_path: string): boolean {
 
 <style scoped>
 .app-layout {
-  height: 100dvh;
+  /* height:100% inherits from body, which Capacitor shrinks when
+     the keyboard shows (Keyboard.resize:'body'). The whole layout
+     reflows naturally — no JS, no scroll math. */
+  height: 100%;
   display: flex;
   flex-direction: column;
   width: 100%;
