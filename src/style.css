@@ -49,14 +49,24 @@
   padding: 0;
 }
 
+/* Canonical Ionic/Capacitor CSS for body-resize keyboard handling.
+   Both html and body must be position:fixed with full size and
+   overflow:hidden. Without position:fixed on body, iOS WebView
+   tries to scroll the body itself when an input is focused — which
+   slides the entire layout up and lets the keyboard cover the
+   tab-bar. Pinning body holds the layout in place so Capacitor can
+   shrink it via height attribute updates from the Keyboard plugin. */
 html {
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   scroll-behavior: smooth;
-  overflow-x: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   background: var(--color-bg);
 }
 
@@ -66,12 +76,11 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   line-height: 1.5;
-  /* height:100% chain — Capacitor's Keyboard.resize:'body' shrinks
-     this element when the keyboard appears, and the rest of the
-     layout (#app → .app-layout → .app-content + .tab-bar) reflows
-     automatically because everything inherits via height:100%. */
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
   height: 100%;
-  width: 100vw;
   overflow: hidden;
   overscroll-behavior: none;
 }
