@@ -54,13 +54,12 @@ async function bootstrap() {
         await Keyboard.setStyle({ style: KeyboardStyle.Default });
       }
 
-      // Both platforms: scroll the focused field into view AFTER the
-      // keyboard finished showing and the WebView has been resized
-      // by Capacitor's native plugin. With block:'nearest' this only
-      // scrolls when the field is actually behind the keyboard, by
-      // the minimum amount needed — no extra paddings, no jumps.
+      // Both platforms: re-scroll on Capacitor's keyboardDidShow as
+      // belt-and-suspenders alongside the visualViewport listener
+      // above. Two triggers cover the case where one fires before
+      // the layout has actually settled.
       Keyboard.addListener('keyboardDidShow', () => {
-        scrollLastFocusedIntoView();
+        requestAnimationFrame(() => scrollLastFocusedIntoView());
       });
     } else {
       // Browser/dev fallback: no Capacitor Keyboard event available,
@@ -90,15 +89,62 @@ async function bootstrap() {
     lastFocused = (target.closest('label') as HTMLElement | null) ?? target;
   }, { passive: true });
 
+  /**
+   * Scroll the last focused element into the visible viewport.
+   *
+   * Uses window.visualViewport when available — this is the only API
+   * that reflects the actual visible area after the iOS keyboard
+   * appears (the layout viewport stays the same; only visualViewport
+   * shrinks). We compute the exact scroll delta ourselves on the
+   * .app-content container instead of relying on scrollIntoView's
+   * inconsistent behavior with native-resized WebViews.
+   */
   function scrollLastFocusedIntoView() {
     if (!lastFocused || !lastFocused.isConnected) return;
-    // 'nearest' = scroll only if element is off-screen, by the minimum
-    // amount needed to make it visible. 'center' was too aggressive —
-    // it pushed already-visible fields away from their natural position
-    // and left huge empty gaps when the focused field was near the
-    // bottom of content.
+    const vv = window.visualViewport;
+    const rect = lastFocused.getBoundingClientRect();
+    const margin = 16; // breathing room around the focused element
+
+    if (vv) {
+      const visibleTop = vv.offsetTop;
+      const visibleBottom = vv.offsetTop + vv.height;
+      let delta = 0;
+      if (rect.bottom > visibleBottom - margin) {
+        delta = rect.bottom - (visibleBottom - margin);
+      } else if (rect.top < visibleTop + margin) {
+        delta = rect.top - (visibleTop + margin);
+      }
+      if (delta !== 0) {
+        const scroller =
+          (lastFocused.closest('.app-content') as HTMLElement | null) ||
+          document.scrollingElement as HTMLElement | null ||
+          document.documentElement;
+        if (scroller) {
+          scroller.scrollBy({ top: delta, behavior: 'smooth' });
+        }
+      }
+      return;
+    }
+
+    // Fallback for browsers without visualViewport (rare in 2025+)
     try { lastFocused.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-    catch { /* older browsers without smooth */ }
+    catch { /* very old browsers */ }
+  }
+
+  // visualViewport.resize fires whenever the visible area actually
+  // changes — guaranteed to be after the WebView has been resized,
+  // unlike Capacitor's keyboardDidShow which can fire too early on
+  // some iOS versions. We attach this immediately so it works in
+  // browser/dev mode too.
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      // Only scroll if there's still a focused input — otherwise the
+      // resize was caused by something else (rotation, zoom).
+      const active = document.activeElement;
+      if (!active) return;
+      if (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') return;
+      requestAnimationFrame(() => scrollLastFocusedIntoView());
+    });
   }
 
   // Universal tap-outside-to-dismiss-keyboard pattern.
