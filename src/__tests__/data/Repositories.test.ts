@@ -47,10 +47,52 @@ describe('ElevatorRepository', () => {
     expect(updated!.name).toBe('New');
   });
 
-  it('deletes elevator', async () => {
+  it('soft-deletes elevator: hidden from findAll, still resolvable by findById', async () => {
     const saved = await repo.save({ name: 'Delete me', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
     expect(await repo.delete(saved.id)).toBe(true);
+    // Hidden from default list (selectors won't see it)
+    expect((await repo.findAll()).find(e => e.id === saved.id)).toBeUndefined();
+    // But still resolvable by id — critical so dependent history/ledger
+    // records can still display the elevator name.
+    const found = await repo.findById(saved.id);
+    expect(found).not.toBeNull();
+    expect(found!.archived).toBe(true);
+    expect(found!.archivedAt).toBeTruthy();
+  });
+
+  it('restore() un-archives the elevator', async () => {
+    const saved = await repo.save({ name: 'Restore me', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    await repo.delete(saved.id);
+    const restored = await repo.restore(saved.id);
+    expect(restored).not.toBeNull();
+    expect(restored!.archived).toBe(false);
+    expect((await repo.findAll()).find(e => e.id === saved.id)).toBeTruthy();
+  });
+
+  it('purge() permanently removes the elevator', async () => {
+    const saved = await repo.save({ name: 'Purge me', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    expect(await repo.purge(saved.id)).toBe(true);
     expect(await repo.findById(saved.id)).toBeNull();
+  });
+
+  it('findAll({includeArchived:true}) returns both active and archived', async () => {
+    await repo.save({ name: 'Active', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    const b = await repo.save({ name: 'Archived', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    await repo.delete(b.id);
+    expect((await repo.findAll()).length).toBe(1);
+    expect((await repo.findAll({ includeArchived: true })).length).toBe(2);
+    expect((await repo.findArchived()).length).toBe(1);
+    expect((await repo.findArchived())[0].id).toBe(b.id);
+  });
+
+  it('save() preserves existing archived records (does not drop them)', async () => {
+    const a = await repo.save({ name: 'A', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    await repo.delete(a.id);
+    // Adding a new elevator must NOT wipe archived ones from storage
+    await repo.save({ name: 'B', country: 'UA', baseHumidity: 14, baseMixin: 1, processingOrder: ProcessingOrder.Independent, tonnePercentMethod: TonnePercentMethod.Duval, storageBasis: StorageBasis.CreditedWeight, rates: { loadingRate: 0, dryingRate: 0, cleaningRate: 0, storageRate: 0, unloadingRate: 0 } });
+    const archived = await repo.findArchived();
+    expect(archived.length).toBe(1);
+    expect(archived[0].id).toBe(a.id);
   });
 
   it('returns false for non-existent delete', async () => {

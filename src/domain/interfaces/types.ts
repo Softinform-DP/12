@@ -164,6 +164,12 @@ export interface Culture {
   baseHumidity: number;
   baseMixin: number;
   prices: CulturePriceEntry[];
+  /** Soft-delete flag. Archived cultures are hidden from selectors
+   *  but their dependent records (history, ledger ops) keep working
+   *  because the culture record itself still exists. */
+  archived?: boolean;
+  /** ISO timestamp when the user archived this culture */
+  archivedAt?: string;
 }
 
 /** Snapshot of elevator rates at a point in time */
@@ -209,6 +215,12 @@ export interface ElevatorProfile {
   autoUpdateRates?: boolean;
   /** Auto-save price changes from calculator back to this elevator */
   autoUpdatePrices?: boolean;
+  /** Soft-delete flag. Archived elevators are hidden from selectors
+   *  but their dependent records (history, ledger ops, culturePriceHistory)
+   *  remain intact and queryable. Unarchive restores access. */
+  archived?: boolean;
+  /** ISO timestamp when the user archived this elevator */
+  archivedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
