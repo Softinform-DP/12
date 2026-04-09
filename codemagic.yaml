@@ -14,6 +14,7 @@ workflows:
         XCODE_PROJECT: "ios/App/App.xcodeproj"
         XCODE_SCHEME: "App"
         BUNDLE_ID: "com.graincheck.app"
+        APP_APPLE_ID: "6761753467"
     scripts:
       - name: Install npm dependencies
         script: |
@@ -40,10 +41,32 @@ workflows:
           xcode-project use-profiles --project ios/App/App.xcodeproj
       - name: Increment build number
         script: |
+          set +e
+          # Unshallow the clone so git rev-list can see full history
+          # (Codemagic clones with limited depth by default, capping the
+          # count at ~50 and producing duplicates after that — this was
+          # the root cause of the bundle-version-already-used reject).
+          git fetch --unshallow 2>/dev/null || true
+          # Primary: query App Store Connect for the actual latest build
+          # number of this app and bump by 1. Most reliable source.
+          LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_APPLE_ID" 2>/dev/null \
+                   || app-store-connect get-latest-testflight-build-number "$APP_APPLE_ID" 2>/dev/null \
+                   || echo 0)
+          BUILD_NUMBER=$((LATEST + 1))
+          # Safety floor: never go below the (now-unshallowed) git count
+          GIT_COUNT=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+          if [ "$GIT_COUNT" -gt "$BUILD_NUMBER" ]; then
+            BUILD_NUMBER=$GIT_COUNT
+          fi
+          # Last-resort hard floor: known previous Apple version was 50
+          if [ "$BUILD_NUMBER" -le 50 ]; then
+            BUILD_NUMBER=51
+          fi
+          echo "Latest in App Store Connect: $LATEST"
+          echo "Local git commit count:    $GIT_COUNT"
+          echo "Setting build number to:   $BUILD_NUMBER"
+          set -e
           cd ios/App
-          # Use git commit count as build number — always unique, always increasing
-          BUILD_NUMBER=$(git rev-list --count HEAD)
-          echo "Setting build number to $BUILD_NUMBER"
           agvtool new-version -all $BUILD_NUMBER
       - name: Build iOS (.ipa)
         script: |
