@@ -42,7 +42,9 @@ const emit = defineEmits<{
  * E.g. intDigits=2, decDigits=2: "123.456" → "12.45"
  */
 function clampFormat(raw: string): string {
-  if (!props.intDigits && !props.decDigits) return raw;
+  // Use explicit undefined check — decDigits:0 is a meaningful value
+  // (force integer-only) and must NOT be skipped like a missing prop.
+  if (props.intDigits === undefined && props.decDigits === undefined) return raw;
   const normalized = raw.replace(',', '.');
   const dotIdx = normalized.indexOf('.');
   let intPart = dotIdx >= 0 ? normalized.slice(0, dotIdx) : normalized;

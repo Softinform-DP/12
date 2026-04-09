@@ -37,22 +37,24 @@ function toggle() {
   userToggled.value = true;
   animating.value = true;
 
-  // Safety net: if transitionend never fires (e.g. element gets
-  // hidden by parent re-render mid-animation), this guarantees we
-  // don't get stuck with animating=true blocking all future clicks.
-  const safety = setTimeout(() => {
-    clearInlineStyles(el);
-    if (isCollapsed.value) el.style.display = 'none';
-    animating.value = false;
-  }, 400);
+  // Capture the desired final state up-front so the safety net can
+  // commit it even if transitionend never fires.
+  const targetCollapsed = !isCollapsed.value;
 
-  function finish(collapsed: boolean) {
+  function finish() {
     clearTimeout(safety);
     clearInlineStyles(el!);
-    if (collapsed) el!.style.display = 'none';
-    isCollapsed.value = collapsed;
+    if (targetCollapsed) el!.style.display = 'none';
+    isCollapsed.value = targetCollapsed;
     animating.value = false;
   }
+
+  // Safety net: if transitionend never fires (parent re-render hides
+  // the element mid-animation, browser drops the event, etc.), force
+  // the final state after the animation duration. This is what was
+  // missing in the previous fix — we cleared animating but never set
+  // isCollapsed, leaving the section in a half-baked stuck state.
+  const safety = setTimeout(finish, 400);
 
   if (isCollapsed.value) {
     // Expand: measure full height, animate from 0
@@ -63,8 +65,6 @@ function toggle() {
     void el.offsetHeight; // force reflow
     el.style.transition = 'max-height 0.25s ease';
     el.style.maxHeight = height + 'px';
-    isCollapsed.value = false;
-    el.addEventListener('transitionend', () => finish(false), { once: true });
   } else {
     // Collapse: animate from current height to 0
     const height = el.scrollHeight;
@@ -73,8 +73,8 @@ function toggle() {
     void el.offsetHeight;
     el.style.transition = 'max-height 0.25s ease';
     el.style.maxHeight = '0px';
-    el.addEventListener('transitionend', () => finish(true), { once: true });
   }
+  el.addEventListener('transitionend', finish, { once: true });
 }
 </script>
 
@@ -141,7 +141,7 @@ function toggle() {
   margin-bottom: 0 !important;
 }
 .collapse-chevron {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--color-text-secondary);
   transition: transform 0.25s ease;
   transform: rotate(-90deg);

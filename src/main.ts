@@ -54,26 +54,13 @@ async function bootstrap() {
         await Keyboard.setStyle({ style: KeyboardStyle.Default });
       }
 
-      // Both platforms: when keyboard appears, give the scroll
-      // container an extra bottom padding equal to the keyboard
-      // height. Without this, fields near the bottom of a page
-      // can't be scrolled to center because there's no virtual
-      // room below them — the scroll container is already at its
-      // max scrollTop. The padding creates that room.
-      Keyboard.addListener('keyboardDidShow', (info) => {
-        const main = document.querySelector('.app-content') as HTMLElement | null;
-        if (main) {
-          const h = (info && typeof info.keyboardHeight === 'number' && info.keyboardHeight > 0)
-            ? info.keyboardHeight
-            : 320;
-          main.style.paddingBottom = h + 'px';
-        }
-        // Scroll on next frame so the new padding is laid out first
-        requestAnimationFrame(() => scrollLastFocusedIntoView());
-      });
-      Keyboard.addListener('keyboardDidHide', () => {
-        const main = document.querySelector('.app-content') as HTMLElement | null;
-        if (main) main.style.paddingBottom = '';
+      // Both platforms: scroll the focused field into view AFTER the
+      // keyboard finished showing and the WebView has been resized
+      // by Capacitor's native plugin. With block:'nearest' this only
+      // scrolls when the field is actually behind the keyboard, by
+      // the minimum amount needed — no extra paddings, no jumps.
+      Keyboard.addListener('keyboardDidShow', () => {
+        scrollLastFocusedIntoView();
       });
     } else {
       // Browser/dev fallback: no Capacitor Keyboard event available,
@@ -105,7 +92,12 @@ async function bootstrap() {
 
   function scrollLastFocusedIntoView() {
     if (!lastFocused || !lastFocused.isConnected) return;
-    try { lastFocused.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    // 'nearest' = scroll only if element is off-screen, by the minimum
+    // amount needed to make it visible. 'center' was too aggressive —
+    // it pushed already-visible fields away from their natural position
+    // and left huge empty gaps when the focused field was near the
+    // bottom of content.
+    try { lastFocused.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     catch { /* older browsers without smooth */ }
   }
 
