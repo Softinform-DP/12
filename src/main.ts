@@ -126,26 +126,29 @@ function installKeyboardDebugOverlay(): void {
   function refresh() {
     const vv = window.visualViewport;
     const tab = document.querySelector('.tab-bar') as HTMLElement | null;
+    const appEl = document.getElementById('app');
+    const layout = document.querySelector('.app-layout') as HTMLElement | null;
     const focused = document.activeElement as HTMLElement | null;
-    const bodyH = document.body.offsetHeight;
-    const bodyStyleH = document.body.style.height || '(none)';
-    const winH = window.innerHeight;
+    const body = document.body;
+    const bodyRect = body.getBoundingClientRect();
+    const bodyComputed = getComputedStyle(body);
     const lines: string[] = [];
-    lines.push('win.innerH=' + winH);
-    if (vv) {
-      lines.push('vv.h=' + Math.round(vv.height) + ' off=' + Math.round(vv.offsetTop));
-    } else {
-      lines.push('vv=NONE');
-    }
-    lines.push('body.h=' + bodyH);
-    lines.push('body.style.h=' + bodyStyleH);
+    lines.push('win.innerH=' + window.innerHeight);
+    if (vv) lines.push('vv.h=' + Math.round(vv.height));
+    lines.push('body.off.h=' + body.offsetHeight);
+    lines.push('body.rect.h=' + Math.round(bodyRect.height));
+    lines.push('body.cmp.h=' + bodyComputed.height);
+    lines.push('body.style.h=' + (body.style.height || '-'));
+    lines.push('body.cmp.pos=' + bodyComputed.position);
+    if (appEl) lines.push('#app.h=' + appEl.offsetHeight);
+    if (layout) lines.push('layout.h=' + layout.offsetHeight);
     if (tab) {
       const r = tab.getBoundingClientRect();
       lines.push('tab.top=' + Math.round(r.top) + ' h=' + Math.round(r.height));
     }
     if (focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
       const r = focused.getBoundingClientRect();
-      lines.push('focus.top=' + Math.round(r.top) + ' bot=' + Math.round(r.bottom));
+      lines.push('foc.top=' + Math.round(r.top) + ' bot=' + Math.round(r.bottom));
     }
     box.textContent = lines.join('\n');
   }
