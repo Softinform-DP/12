@@ -1024,7 +1024,7 @@ async function shareResult() {
         <!-- Toolbar -->
         <div class="breakeven-divider"></div>
         <div class="toolbar">
-          <button class="toolbar-btn toolbar-btn--primary" @click="promptSave()" :title="t('calc.save')">
+          <button class="toolbar-btn toolbar-btn--save" @click="promptSave()" :title="t('calc.save')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
           </button>
           <button
@@ -1033,7 +1033,7 @@ async function shareResult() {
             @click="promptReceive()"
             :title="t('ledger.receive')"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
           <button class="toolbar-btn" @click="printPdf()" :title="t('common.share')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -1587,18 +1587,27 @@ async function shareResult() {
   cursor: pointer;
   transition: all 0.15s;
   -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 .toolbar-btn:active {
   transform: scale(0.92);
   opacity: 0.8;
 }
-.toolbar-btn--primary {
-  background: var(--color-primary);
-  color: white;
+/* Save: secondary action — outlined ghost so it doesn't compete
+   visually with Receive (the committed financial action). */
+.toolbar-btn--save {
+  background: transparent;
+  color: var(--color-primary);
+  border: 2px solid var(--color-primary);
 }
+/* Receive: primary action — solid filled, slightly larger to draw
+   attention. This is the committed action that adds to the ledger. */
 .toolbar-btn--receive {
+  width: 52px;
+  height: 52px;
   background: #2e7d32;
   color: white;
+  box-shadow: 0 2px 8px rgba(46, 125, 50, 0.35);
 }
 .toolbar-btn--danger {
   color: var(--color-error);
