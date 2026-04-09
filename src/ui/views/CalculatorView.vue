@@ -1480,8 +1480,10 @@ async function shareResult() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 10px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
   border-radius: 8px;
   border: 1px solid var(--color-border);
   background: var(--color-input-bg);
@@ -1513,7 +1515,7 @@ async function shareResult() {
   font-variant-numeric: tabular-nums;
 }
 .rate-cell-unit {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--color-text-secondary);
 }

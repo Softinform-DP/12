@@ -897,8 +897,9 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .ledger-actions { display: flex; gap: 8px; margin: 12px 0; }
 .btn-action {
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 10px 12px; border: 2px solid var(--color-border); border-radius: 10px;
-  background: var(--color-card-bg, #fff); font-size: 14px; font-weight: 600;
+  padding: 12px 16px; min-height: 48px; box-sizing: border-box;
+  border: 2px solid var(--color-border); border-radius: 10px;
+  background: var(--color-card-bg, #fff); font-size: 15px; font-weight: 600;
   cursor: pointer; color: var(--color-text); transition: all 0.15s;
 }
 .btn-action--receive { border-color: #c8e6c9; color: #2e7d32; }
@@ -934,7 +935,7 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .cost-label--bold { font-weight: 600; color: var(--color-text); }
 .cost-val { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cost-val--bold { font-weight: 700; }
-.cost-days { font-size: 11px; opacity: 0.7; }
+.cost-days { font-size: 12px; opacity: 0.75; }
 .cost-row--basis { margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--color-border); }
 .cost-row--profit, .cost-row--loss {
   margin-top: 4px; padding: 4px 6px; border-radius: 4px;
@@ -1014,7 +1015,7 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .op-row { padding: 8px 4px; border-bottom: 1px solid var(--color-divider); }
 .op-row:last-child { border-bottom: none; }
 .op-row-header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
-.op-type-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; }
+.op-type-badge { font-size: 12px; font-weight: 700; text-transform: uppercase; padding: 3px 8px; border-radius: 4px; }
 .op-row--receipt .op-type-badge { background: #e8f5e9; color: #2e7d32; }
 .op-row--dispatch .op-type-badge { background: #fff3e0; color: #e65100; }
 .op-row--adjustment .op-type-badge { background: #e3f2fd; color: #1565c0; }
@@ -1022,7 +1023,7 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .op-row-details { display: flex; gap: 6px; align-items: baseline; font-size: 13px; color: var(--color-text); flex-wrap: wrap; }
 .op-phys { font-weight: 600; }
 .op-quality { color: var(--color-text-secondary); font-size: 12px; }
-.op-arrow { color: var(--color-text-secondary); font-size: 11px; }
+.op-arrow { color: var(--color-text-secondary); font-size: 12px; }
 .op-cred { font-weight: 600; color: #2E7D32; }
 .op-row--dispatch .op-cred { color: #e65100; }
 .op-price { color: var(--color-text-secondary); font-size: 12px; margin-left: auto; }

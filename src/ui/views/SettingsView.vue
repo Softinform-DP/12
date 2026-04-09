@@ -571,9 +571,9 @@ h2 {
 
 /* Plan badge */
 .plan-badge {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: 10px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -630,7 +630,7 @@ h2 {
   margin-top: 2px;
 }
 .about-version {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-secondary);
   margin-top: 6px;
 }

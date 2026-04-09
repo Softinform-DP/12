@@ -433,16 +433,16 @@ h2 {
   padding-left: 28px;
 }
 
-/* Drag handle */
+/* Drag handle — must be ≥44×44 for reliable touch dragging on mobile */
 .drag-handle {
-  flex: 0 0 24px;
+  flex: 0 0 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--color-text-secondary);
   cursor: grab;
   touch-action: none;
-  padding: 8px 0;
   -webkit-tap-highlight-color: transparent;
 }
 .drag-handle:active {
@@ -492,10 +492,10 @@ h2 {
 }
 .price-fallback-hint {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--color-text-secondary);
-  opacity: 0.7;
+  opacity: 0.75;
   text-align: right;
 }
 .price-value--muted {

@@ -728,7 +728,8 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 }
 .elevator-name-row {
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 0; cursor: pointer;
+  padding: 12px 0; min-height: 44px; box-sizing: border-box;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 .elevator-name-display {
@@ -881,7 +882,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 .ec-card--default { background: var(--color-primary-alpha); margin: 0 -12px; padding: 8px 12px; border-radius: 8px; }
 .ec-default-badge {
   position: absolute; top: 2px; right: 8px;
-  font-size: 10px; font-weight: 600; color: var(--color-primary);
+  font-size: 12px; font-weight: 600; color: var(--color-primary);
   text-transform: uppercase; letter-spacing: 0.5px;
 }
 .ec-header {
@@ -897,8 +898,8 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 .ec-price:active { background: var(--color-primary-alpha); }
 .ec-price--fallback { color: var(--color-text-secondary); font-weight: 600; }
 .ec-price-hint {
-  display: block; font-size: 10px; font-weight: 400;
-  color: var(--color-text-secondary); opacity: 0.7; text-align: right;
+  display: block; font-size: 12px; font-weight: 400;
+  color: var(--color-text-secondary); opacity: 0.75; text-align: right;
 }
 .ec-price-edit { display: flex; align-items: center; gap: 4px; }
 .ec-price-input {
@@ -1004,8 +1005,10 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 10px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
   border-radius: 8px;
   border: 1px solid var(--color-border);
   background: var(--color-input-bg);
@@ -1037,7 +1040,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   font-variant-numeric: tabular-nums;
 }
 .rate-cell-unit {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--color-text-secondary);
 }

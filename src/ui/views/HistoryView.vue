@@ -184,6 +184,24 @@ function loadRecord(record: (typeof store.records)[number]) {
   margin: 0;
   font-size: 20px;
 }
+.btn-icon--delete {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, color 0.15s;
+}
+.btn-icon--delete:active {
+  background: var(--color-secondary-bg);
+  color: var(--color-error);
+}
 .empty-state {
   text-align: center;
   color: var(--color-text-secondary);
