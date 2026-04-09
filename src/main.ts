@@ -109,8 +109,16 @@ async function bootstrap() {
     catch { /* older browsers without smooth */ }
   }
 
-  // Universal tap-outside-to-dismiss-keyboard pattern
+  // Universal tap-outside-to-dismiss-keyboard pattern.
   // (works on iOS Notes, Settings, every modern app)
+  //
+  // Critical: tapping a <label> that wraps a focusable input/textarea
+  // is NOT a "tap outside" — it's a request to focus another input.
+  // We must NOT blur the current input in that case, otherwise iOS
+  // would dismiss the keyboard, fire keyboardDidHide, then the new
+  // focus would fire keyboardDidShow — creating a visible hide/show
+  // jank between every two fields. iOS natively keeps the keyboard
+  // up when moving between inputs; we must not interfere.
   document.addEventListener('pointerdown', (e) => {
     const active = document.activeElement;
     if (!active) return;
@@ -118,11 +126,17 @@ async function bootstrap() {
     if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
     const target = e.target as Element | null;
     if (!target) return;
-    // Don't dismiss if user clicks the same input or its label
+    // Tap on the same input (or its descendants) — keep focus
     if (active.contains(target) || target === active) return;
-    // Don't dismiss if user clicks another input (focus naturally moves)
+    // Tap on another raw input/textarea — let focus move naturally
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    // Tap on any input-related ancestor — keep focus
     if (target.closest('input, textarea, .form-input, .form-select')) return;
+    // Tap on a <label> that wraps an input/textarea — that's a
+    // focus-proxy, treat as tap-on-input not tap-outside.
+    // (rate-cell pattern: <label><span/><input style="width:0"/></label>)
+    const labelEl = target.closest('label') as HTMLLabelElement | null;
+    if (labelEl && labelEl.querySelector('input, textarea')) return;
     (active as HTMLElement).blur();
   }, { passive: true });
 
