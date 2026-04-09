@@ -7,7 +7,15 @@ import { errorLogger } from './services/ErrorLogger';
 import App from './App.vue';
 import './style.css';
 
+// Guard against double-bootstrap (HMR in dev, defensive in prod).
+// All the document/window listeners below are intentionally global
+// for the app's lifetime, but if bootstrap ran twice they'd stack up.
+let _bootstrapped = false;
+
 async function bootstrap() {
+  if (_bootstrapped) return;
+  _bootstrapped = true;
+
   await container.initialize();
 
   const app = createApp(App);
