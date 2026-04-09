@@ -98,14 +98,14 @@ async function bootstrap() {
   }, { passive: true });
 
   /**
-   * Scroll the last focused element into the visible viewport.
+   * Scroll the last focused element into the actually-usable viewport.
    *
-   * Uses window.visualViewport when available — this is the only API
-   * that reflects the actual visible area after the iOS keyboard
-   * appears (the layout viewport stays the same; only visualViewport
-   * shrinks). We compute the exact scroll delta ourselves on the
-   * .app-content container instead of relying on scrollIntoView's
-   * inconsistent behavior with native-resized WebViews.
+   * "Usable" = visualViewport MINUS overlays that sit inside it but
+   * cover the bottom of .app-content. Right now that's the bottom
+   * .tab-bar (flex-shrink:0 inside .app-layout). Without subtracting
+   * its height, fields near the tab-bar are technically "in viewport"
+   * but visually behind the tab strip until something else (like an
+   * input event triggering Vue reactivity) forces a reflow.
    */
   function scrollLastFocusedIntoView() {
     if (!lastFocused || !lastFocused.isConnected) return;
@@ -113,9 +113,14 @@ async function bootstrap() {
     const rect = lastFocused.getBoundingClientRect();
     const margin = 16; // breathing room around the focused element
 
+    // Subtract the bottom tab-bar height from the usable area —
+    // it sits inside the visualViewport but overlays .app-content.
+    const tabBar = document.querySelector('.tab-bar') as HTMLElement | null;
+    const tabBarH = tabBar ? tabBar.offsetHeight : 0;
+
     if (vv) {
       const visibleTop = vv.offsetTop;
-      const visibleBottom = vv.offsetTop + vv.height;
+      const visibleBottom = vv.offsetTop + vv.height - tabBarH;
       let delta = 0;
       if (rect.bottom > visibleBottom - margin) {
         delta = rect.bottom - (visibleBottom - margin);
