@@ -96,7 +96,7 @@ export class PdfExport {
 
     // ─── Build PDF ───
 
-    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'ru' ? 'ru-RU' : 'kk-KZ';
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'kk' ? 'kk-KZ' : 'en-US';
     const date = new Date().toLocaleDateString(localeTag);
     const subtitle = [L.title, date, elevatorName, cultureName].filter(Boolean).join(' — ');
     addTitle(subtitle);
@@ -264,45 +264,6 @@ export class PdfExport {
         preset_field_sale: 'З поля',
         preset_storage_sale: 'Зі зберігання',
         preset_full_cycle: 'Повний цикл',
-      },
-      ru: {
-        title: 'Расчет стоимости зерна',
-        inputParams: 'Входные параметры',
-        humidity: 'Влажность',
-        mixin: 'Сорная примесь',
-        weight: 'Физический вес',
-        base: 'базис',
-        tonnes: 'т',
-        tonnePercent: 'т/%',
-        tonneDay: 'т/сут',
-        storageDays: 'Хранение, суток',
-        results: 'Результат',
-        creditedWeight: 'Условно-зачетный вес',
-        weightLoss: 'Потеря веса',
-        tariffs: 'Тарифы',
-        costs: 'Стоимость услуг',
-        loading: 'Приемка',
-        drying: 'Сушка',
-        cleaning: 'Очистка',
-        storage: 'Хранение',
-        unloading: 'Отгрузка',
-        logistics: 'Логистика',
-        additionalCosts: 'Доп. расходы',
-        total: 'ИТОГО',
-        priceSection: 'Анализ цены',
-        inputPrice: 'Входная цена',
-        selectedServices: 'Выбранные услуги',
-        costPerCredited: 'На 1 т зачетного',
-        servicePercent: 'Доля услуг',
-        grossRevenue: 'Валовая выручка',
-        netRevenue: 'Чистая выручка',
-        pricePhysical: 'Цена за физ. т',
-        priceCredited: 'Цена за зач. т',
-        breakeven: 'Мин. цена продажи (зач.)',
-        priceIncrease: 'Рост цены',
-        preset_field_sale: 'С поля',
-        preset_storage_sale: 'С хранения',
-        preset_full_cycle: 'Полный цикл',
       },
       kk: {
         title: 'Астық құнын есептеу',

@@ -3,8 +3,8 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 
 const LOCALE_MAP: Record<string, string> = {
   'uk': 'uk-UA',
-  'ru': 'ru-RU',
   'kk': 'kk-KZ',
+  'en': 'en-US',
 };
 
 const CURRENCY_MAP: Record<string, string> = {

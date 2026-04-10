@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import uk from '../../i18n/locales/uk';
-import ru from '../../i18n/locales/ru';
 import kk from '../../i18n/locales/kk';
+import en from '../../i18n/locales/en';
 
 interface NestedObject { [key: string]: string | NestedObject; }
 
 const locales: Record<string, NestedObject> = {
   uk: uk as unknown as NestedObject,
-  ru: ru as unknown as NestedObject,
   kk: kk as unknown as NestedObject,
+  en: en as unknown as NestedObject,
 };
 
 /**

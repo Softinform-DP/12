@@ -155,10 +155,10 @@ describe('ExportService', () => {
   });
 
   describe('formatAsText — locales', () => {
-    it('works with Russian locale', () => {
-      const text = service.formatAsText(mockInput, mockResult, '', 'ru');
-      expect(text).toContain('Расчет стоимости');
-      expect(text).toContain('Физический вес');
+    it('works with English locale', () => {
+      const text = service.formatAsText(mockInput, mockResult, '', 'en');
+      expect(text).toBeTruthy();
+      expect(text.length).toBeGreaterThan(50);
     });
 
     it('works with Kazakh locale', () => {

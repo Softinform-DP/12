@@ -103,7 +103,7 @@ describe('Export consistency — numbers match engine output exactly', () => {
   });
 
   // Test with different locales — numbers should be the same regardless of locale
-  for (const locale of ['uk', 'ru', 'kk']) {
+  for (const locale of ['uk', 'kk', 'en']) {
     it(`numbers are identical in ${locale} locale`, () => {
       const localizedText = exportService.formatAsText(input, result, '', locale);
       expect(localizedText).toContain(result.creditedWeight.toFixed(3));

@@ -60,7 +60,7 @@ export const useSettingsStore = defineStore('settings', () => {
         if (parsed.country && ['UA', 'KZ'].includes(parsed.country)) {
           country.value = parsed.country;
         }
-        if (parsed.language && ['uk', 'ru', 'kk'].includes(parsed.language)) {
+        if (parsed.language && ['uk', 'kk', 'en'].includes(parsed.language)) {
           language.value = parsed.language;
         }
         if (parsed.theme && ['auto', 'light', 'dark'].includes(parsed.theme)) {

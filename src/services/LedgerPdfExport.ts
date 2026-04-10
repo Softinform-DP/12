@@ -128,7 +128,7 @@ export class LedgerPdfExport {
     await this.initFont(doc);
 
     const L = this.getLabels(locale);
-    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'ru' ? 'ru-RU' : 'kk-KZ';
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'kk' ? 'kk-KZ' : 'en-US';
     const cur = currencySymbol ? ` ${currencySymbol}` : '';
     const fmt = (n: number, d = 3) => n.toFixed(d);
 
@@ -348,7 +348,7 @@ export class LedgerPdfExport {
     currencySymbol: string,
   ): string {
     const L = this.getLabels(locale);
-    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'ru' ? 'ru-RU' : 'kk-KZ';
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'kk' ? 'kk-KZ' : 'en-US';
     const cur = currencySymbol ? ` ${this.escapeHtml(currencySymbol)}` : '';
     const fmt = (n: number, d = 3) => n.toFixed(d);
 
@@ -575,32 +575,6 @@ export class LedgerPdfExport {
         op_receipt: 'Надходження',
         op_dispatch: 'Відвантаження',
         op_adjustment: 'Коригування',
-      },
-      ru: {
-        formTitle: 'Книга количественно-качественного учета зерна',
-        formLabel: 'Адаптировано из Формы № 36',
-        elevator: 'Элеватор',
-        culture: 'Культура',
-        period: 'Период',
-        operations: 'Операций',
-        avgPrice: 'Средняя цена',
-        totalValue: 'Стоимость остатка',
-        tonnes: 'т',
-        date: 'Дата',
-        opType: 'Операция',
-        receipt: 'Приход',
-        expense: 'Расход',
-        balance: 'Остаток',
-        humShort: 'Вл.%',
-        mixShort: 'Пр.%',
-        physShort: 'Физ. т',
-        credShort: 'Зач. т',
-        price: 'Цена',
-        note: 'Примечание',
-        total: 'ИТОГО',
-        op_receipt: 'Приход',
-        op_dispatch: 'Отгрузка',
-        op_adjustment: 'Корректировка',
       },
       kk: {
         formTitle: 'Астық сандық-сапалық есеп кітабы',
