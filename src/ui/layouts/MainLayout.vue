@@ -77,7 +77,10 @@ function showBadge(_path: string): boolean {
   display: flex;
   background: var(--color-tab-bar-bg);
   border-top: 1px solid var(--color-divider);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  /* No padding-bottom: Capacitor ios.contentInset:'automatic' already
+     reserves the home-indicator area at the WKWebView scroll-view level.
+     Adding env(safe-area-inset-bottom) here double-counted the 34pt,
+     producing a visible white gap below the tab-bar on iPhone X+. */
   z-index: 100;
 }
 .tab-item {
