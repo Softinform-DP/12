@@ -238,7 +238,9 @@ export default {
     button: 'Subscribe',
     trialNote: 'First 30 days free — full access with no limitations.',
     error: 'Could not complete subscription. Please try again later.',
-    legal: 'Subscription auto-renews at $1/month or $10/year. First 30 days free. Payment is charged after the trial period ends. Cancel anytime in Google Play or App Store settings. Privacy policy: graincheck.app/privacy',
+    legalBase: 'Subscription auto-renews at $1/month or $10/year. First 30 days free. Payment is charged after the trial period ends. Cancel anytime in {store} settings.',
+    privacyLink: 'Privacy Policy',
+    termsLink: 'Terms of Use',
   },
   countries: {
     UA: 'Ukraine',

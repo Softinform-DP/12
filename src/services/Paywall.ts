@@ -2,7 +2,7 @@ import { ref, computed, type ComputedRef } from 'vue';
 import { container } from './Container';
 
 /**
- * Paywall service — manages freemium access via native Google Play Billing / StoreKit.
+ * Paywall service — manages freemium access via native in-app purchase APIs (StoreKit on iOS, Play Billing on Android).
  *
  * ARCHITECTURE PRINCIPLES:
  * 1. Local state is the source of truth for UI. App startup is INSTANT, never waits for store.
@@ -17,7 +17,7 @@ import { container } from './Container';
  * - trial: full access for 30 days from first launch
  * - pro: full access via active subscription
  *
- * Subscriptions (configured in Google Play Console / App Store Connect):
+ * Subscriptions (configured in App Store Connect / Play Console):
  * - graincheck_pro_monthly ($1/mo)
  * - graincheck_pro_yearly ($10/yr)
  */

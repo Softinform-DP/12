@@ -1,11 +1,29 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { paywall, PRODUCT_IDS } from '../../services/Paywall';
 
 const { t } = useI18n();
 const router = useRouter();
+
+// Platform-aware legal text — shows only the user's own store name
+const platform = ref<'ios' | 'android' | 'web'>('web');
+onMounted(async () => {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    platform.value = Capacitor.getPlatform() as 'ios' | 'android' | 'web';
+  } catch {}
+});
+const legalText = computed(() => {
+  const store = platform.value === 'android' ? 'Google Play' : 'App Store';
+  return t('subscribe.legalBase', { store });
+});
+const termsUrl = computed(() =>
+  platform.value === 'android'
+    ? 'https://graincheck.app/terms'
+    : 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'
+);
 
 const selectedPlan = ref<'monthly' | 'yearly'>('yearly');
 const purchasing = ref(false);
@@ -116,7 +134,11 @@ async function restorePurchases() {
 
     <div v-if="error" class="error-msg">{{ error }}</div>
 
-    <p class="legal">{{ t('subscribe.legal') }}</p>
+    <p class="legal">
+      {{ legalText }}
+      <a href="https://graincheck.app/privacy" target="_blank" rel="noopener">{{ t('subscribe.privacyLink') }}</a> |
+      <a :href="termsUrl" target="_blank" rel="noopener">{{ t('subscribe.termsLink') }}</a>
+    </p>
   </div>
 </template>
 
