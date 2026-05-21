@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useHistoryStore } from '../stores/useHistoryStore';
 import { useCalculatorStore } from '../stores/useCalculatorStore';
-import { useSettingsStore } from '../stores/useSettingsStore';
 import { useNumberFormat } from '../composables/useNumberFormat';
 import { useToast } from '../composables/useToast';
 import SectionCard from '../components/SectionCard.vue';
@@ -16,7 +15,6 @@ const { t } = useI18n();
 const router = useRouter();
 const store = useHistoryStore();
 const calc = useCalculatorStore();
-const settingsStore = useSettingsStore();
 const nf = useNumberFormat();
 const toast = useToast();
 const { confirm } = useConfirmSheet();
@@ -61,27 +59,10 @@ async function removeRecord(id: string) {
 }
 
 function loadRecord(record: (typeof store.records)[number]) {
-  calc.inputHumidity = record.input.inputHumidity;
-  calc.baseHumidity = record.input.baseHumidity;
-  calc.inputMixin = record.input.inputMixin;
-  calc.baseMixin = record.input.baseMixin;
-  calc.inputWeight = settingsStore.weightUnit === 'kg' ? record.input.inputWeight * 1000 : record.input.inputWeight;
-  calc.storageTime = record.input.storageTime;
-  calc.processingOrder = record.input.processingOrder;
-  calc.tonnePercentMethod = record.input.tonnePercentMethod;
-  calc.storageBasis = record.input.storageBasis;
-  calc.loadingRate = record.input.rates.loadingRate;
-  calc.dryingRate = record.input.rates.dryingRate;
-  calc.cleaningRate = record.input.rates.cleaningRate;
-  calc.storageRate = record.input.rates.storageRate;
-  calc.unloadingRate = record.input.rates.unloadingRate;
-  calc.additionalCosts = record.input.additionalCosts;
-  calc.logisticsRate = record.input.logisticsRate ?? 0;
-  calc.grainPriceType = record.input.grainPriceType;
-  calc.grainPrice = record.input.grainPrice;
-  calc.selectedElevatorId = record.elevatorId;
-  calc.selectedElevatorName = record.elevatorName;
-  calc.calculate();
+  // Single store method handles all 23 fields + _skipAutoSave guard
+  // (Bugs #87-A through #87-F). Inline assignments removed — historically
+  // missed fields and triggered silent elevator-rate overwrite.
+  calc.restoreFromRecord(record);
   router.push('/');
 }
 </script>

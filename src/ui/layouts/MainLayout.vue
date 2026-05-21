@@ -61,6 +61,16 @@ function showBadge(_path: string): boolean {
   width: 100%;
   max-width: 100vw;
   overflow: hidden;
+  background-color: var(--color-bg);
+}
+/* Android edge-to-edge: status bar is transparent and webview extends
+   to the very top of the screen. Reserve safe-area-inset-top with the
+   app background color so (1) system icons never overlap content and
+   (2) the top zone visually matches app content (content-first 2026
+   design, no branded color strip). iOS handles this via WKWebView
+   contentInset:'automatic' + native safe-area — no CSS padding needed. */
+html.platform-android .app-layout {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 .app-content {
   flex: 1 1 auto;
@@ -77,11 +87,18 @@ function showBadge(_path: string): boolean {
   display: flex;
   background: var(--color-tab-bar-bg);
   border-top: 1px solid var(--color-divider);
-  /* No padding-bottom: Capacitor ios.contentInset:'automatic' already
-     reserves the home-indicator area at the WKWebView scroll-view level.
-     Adding env(safe-area-inset-bottom) here double-counted the 34pt,
-     producing a visible white gap below the tab-bar on iPhone X+. */
+  /* iOS: Capacitor contentInset:'automatic' reserves the home-indicator
+     area at the WKWebView scroll-view level — no CSS padding needed here
+     (adding it double-counts the 34pt, producing a white gap on iPhone X+).
+     Android: handled below via platform-android class. */
   z-index: 100;
+}
+/* Android has no native inset handling equivalent to iOS contentInset.
+   Without this padding the tab buttons end up under the gesture pill
+   or 3-button system nav and become unclickable. Added by main.ts
+   via document.documentElement.classList. */
+html.platform-android .tab-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .tab-item {
   flex: 1;

@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useElevatorStore } from '../stores/useElevatorStore';
+import { useGrainLedgerStore } from '../stores/useGrainLedgerStore';
+import { useConfirmSheet } from '../composables/useConfirmSheet';
+import { useToast } from '../composables/useToast';
 import { paywall } from '../../services/Paywall';
 import AppSelect from '../components/AppSelect.vue';
 import { SUPPORTED_LOCALES } from '../../i18n';
@@ -16,8 +19,80 @@ const { t } = useI18n();
 const router = useRouter();
 const settings = useSettingsStore();
 const elevatorStore = useElevatorStore();
+const ledgerStore = useGrainLedgerStore();
+const { confirm } = useConfirmSheet();
+const toast = useToast();
 
 onMounted(() => elevatorStore.load());
+
+/**
+ * Task #30 — intercept valuation method change to warn about locked pools.
+ *
+ * Existing pools are locked at first dispatch (`op.valuationMethodUsed`).
+ * Changing settings.valuationMethod won't affect those pools — only:
+ *   • pools with no dispatch yet
+ *   • newly created pools going forward
+ *
+ * If any locked pool exists, show a confirm dialog explaining this.
+ */
+
+/** Task #T8.1 — force AppSelect to re-sync to store value when user cancels.
+ *  Native <select :value="modelValue"> keeps internal DOM state after user clicks
+ *  an option; if the parent never updates modelValue, Vue sees no diff and won't
+ *  reset the DOM value → user sees the new option «selected» visually even though
+ *  the store still has the old method. Bumping `:key` forces remount → DOM resets. */
+const valuationSelectKey = ref(0);
+
+async function onValuationMethodChange(newMethod: ValuationMethod) {
+  if (newMethod === settings.valuationMethod) {
+    return;
+  }
+
+  // Defensive load — ensure ledger ops are available for counting.
+  try {
+    await ledgerStore.load();
+  } catch (e) {
+    console.error('[settings.valuationChange] failed to load ledger:', e);
+    toast.show(t('common.error'), 'error');
+    valuationSelectKey.value++; // visual revert
+    return;
+  }
+
+  const { lockedCount, totalCount } = ledgerStore.getValuationMethodLockStats();
+
+  // No locked pools — switch silently (no warning needed).
+  if (lockedCount === 0) {
+    try {
+      await settings.setValuationMethod(newMethod);
+    } catch (e) {
+      console.error('[settings.valuationChange] save failed:', e);
+      toast.show(t('common.error'), 'error');
+      valuationSelectKey.value++;
+    }
+    return;
+  }
+
+  // BEFORE showing the dialog — immediately revert the dropdown to the OLD store value.
+  // Native <select> already shows the new option in DOM; we don't want the user reading
+  // the dialog while the dropdown displays a value that hasn't been committed yet.
+  valuationSelectKey.value++;
+
+  const ok = await confirm({
+    title: t('settings.valuationChangeTitle'),
+    message: t('settings.valuationChangeMessage', { locked: lockedCount, total: totalCount }),
+    confirmLabel: t('settings.valuationChangeConfirm'),
+  });
+  if (!ok) return; // already visually reverted above
+
+  try {
+    await settings.setValuationMethod(newMethod);
+    toast.show(t('settings.valuationChangeSuccess'), 'success');
+  } catch (e) {
+    console.error('[settings.valuationChange] save failed:', e);
+    toast.show(t('common.error'), 'error');
+    valuationSelectKey.value++; // re-render to be safe (store value unchanged after exception)
+  }
+}
 
 const defaultElevatorOptions = computed(() => [
   { value: '', label: t('settings.defaultElevatorNone') },
@@ -266,10 +341,11 @@ async function restorePurchases() {
       <div class="setting-row">
         <span class="setting-label">{{ t('settings.valuationMethod') }}</span>
         <AppSelect
+          :key="valuationSelectKey"
           :model-value="settings.valuationMethod"
           :options="valuationMethodOptions"
           compact
-          @update:model-value="settings.setValuationMethod($event as ValuationMethod)"
+          @update:model-value="onValuationMethodChange($event as ValuationMethod)"
         />
       </div>
       <div class="hint">{{ t('settings.valuationMethodHint') }}</div>

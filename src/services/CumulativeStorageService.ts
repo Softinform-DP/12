@@ -15,24 +15,31 @@ export interface StorageCostOperation {
 }
 
 export interface StorageCostResult {
-  /** Total accumulated storage cost */
+  /** Total accumulated storage cost (rounded to 2 dp for display) */
   totalStorageCost: number;
-  /** Storage cost per tonne of current balance */
+  /** Storage cost per tonne of current balance (rounded to 2 dp for display) */
   storageCostPerTonne: number;
-  /** Current credited weight balance */
+  /** Current credited weight balance (rounded to 3 dp) */
   currentBalance: number;
-  /** Total purchase value of current balance (weighted average) */
+  /** Total purchase value of current balance (weighted average) (rounded to 2 dp) */
   purchaseValue: number;
-  /** Purchase value per tonne of current balance */
+  /** Purchase value per tonne of current balance (rounded to 2 dp) */
   purchaseValuePerTonne: number;
-  /** Cost basis = purchaseValue + totalStorageCost */
+  /** Cost basis = purchaseValue + totalStorageCost (rounded to 2 dp) */
   costBasis: number;
-  /** Cost basis per tonne */
+  /** Cost basis per tonne (rounded to 2 dp) */
   costBasisPerTonne: number;
   /** Days from first receipt to asOfDate */
   totalDays: number;
-  /** Daily storage cost at current balance */
+  /** Daily storage cost at current balance (rounded to 2 dp) */
   dailyStorageCost: number;
+  /** RAW (unrounded) storage cost per tonne — for math callers that need
+   *  precision and will round at the end of their pipeline. Task #A4. */
+  rawStorageCostPerTonne: number;
+  /** RAW (unrounded) current balance — for math callers. Task #A4. */
+  rawCurrentBalance: number;
+  /** RAW (unrounded) total storage cost — for math callers. Task #A4. */
+  rawTotalStorageCost: number;
 }
 
 function daysBetween(d1: string, d2: string): number {
@@ -49,6 +56,7 @@ export function calculateCumulativeStorageCost(
   operations: StorageCostOperation[],
   storageRate: number,
   asOfDate?: string,
+  method: 'fifo' | 'weighted_average' = 'weighted_average',
 ): StorageCostResult {
   const zero: StorageCostResult = {
     totalStorageCost: 0,
@@ -60,6 +68,9 @@ export function calculateCumulativeStorageCost(
     costBasisPerTonne: 0,
     totalDays: 0,
     dailyStorageCost: 0,
+    rawStorageCostPerTonne: 0,
+    rawCurrentBalance: 0,
+    rawTotalStorageCost: 0,
   };
 
   if (operations.length === 0) return zero;
@@ -87,14 +98,18 @@ export function calculateCumulativeStorageCost(
   if (dates[0] > today) return zero; // all ops in the future
 
   let balance = 0;
-  let purchaseValue = 0; // weighted average purchase value of current stock
+  // Weighted-average purchase value tracker (used when method === 'weighted_average').
+  let purchaseValueWeighted = 0;
+  // FIFO lot queue (used when method === 'fifo'). Each lot is consumed from head on dispatch.
+  const lots: { weight: number; price: number }[] = [];
   let totalStorageCost = 0;
   let prevDate = dates[0];
 
   for (const date of dates) {
     if (date > today) break;
 
-    // Accumulate storage for gap between prev date and this date
+    // Accumulate storage for gap between prev date and this date.
+    // Storage is method-agnostic — it accrues on the pool balance regardless of FIFO/weighted.
     if (date !== prevDate && balance > 0) {
       const days = daysBetween(prevDate, date);
       totalStorageCost += balance * storageRate * days;
@@ -105,19 +120,37 @@ export function calculateCumulativeStorageCost(
     for (const op of ops) {
       if (op.type === 'receipt') {
         const opValue = op.totalValue ?? (op.pricePerTonne ?? 0) * op.creditedWeight;
-        purchaseValue += opValue;
+        if (method === 'weighted_average') {
+          purchaseValueWeighted += opValue;
+        } else if (op.creditedWeight > 0 && opValue > 0) {
+          // FIFO: push lot at the tail. Price per credited tonne for this receipt.
+          lots.push({ weight: op.creditedWeight, price: opValue / op.creditedWeight });
+        }
         balance += op.creditedWeight;
       } else if (op.type === 'dispatch') {
-        // Remove proportional value (weighted average)
-        if (balance > 0) {
-          const ratio = Math.min(op.creditedWeight / balance, 1);
-          purchaseValue *= (1 - ratio);
+        if (method === 'weighted_average') {
+          // Proportional reduction of pooled purchase value.
+          if (balance > 0) {
+            const ratio = Math.min(op.creditedWeight / balance, 1);
+            purchaseValueWeighted *= (1 - ratio);
+          }
+          if (purchaseValueWeighted < 0) purchaseValueWeighted = 0;
+        } else {
+          // FIFO: consume from head of queue, oldest lot first.
+          let remaining = op.creditedWeight;
+          while (remaining > 0 && lots.length > 0) {
+            const lot = lots[0];
+            const consume = Math.min(remaining, lot.weight);
+            lot.weight -= consume;
+            remaining -= consume;
+            if (lot.weight <= 0.0001) lots.shift();
+          }
         }
         balance -= op.creditedWeight;
         if (balance < 0) balance = 0;
-        if (purchaseValue < 0) purchaseValue = 0;
       } else {
-        // adjustment — just change balance
+        // adjustment — change balance only; doesn't touch lot queue or weighted pool
+        // (semantically the cost basis stays the same, spread over the new balance).
         balance += op.creditedWeight;
         if (balance < 0) balance = 0;
       }
@@ -132,10 +165,17 @@ export function calculateCumulativeStorageCost(
     totalStorageCost += balance * storageRate * days;
   }
 
+  // Final purchase value depends on the method.
+  const purchaseValue = method === 'weighted_average'
+    ? purchaseValueWeighted
+    : lots.reduce((sum, l) => sum + l.weight * l.price, 0);
+
   const firstDate = dates[0];
   const totalDays = daysBetween(firstDate, today);
   const dailyStorageCost = balance * storageRate;
   const costBasis = purchaseValue + totalStorageCost;
+
+  const rawStorageCostPerTonne = balance > 0 ? totalStorageCost / balance : 0;
 
   return {
     totalStorageCost: Math.round(totalStorageCost * 100) / 100,
@@ -147,5 +187,9 @@ export function calculateCumulativeStorageCost(
     costBasisPerTonne: balance > 0 ? Math.round((costBasis / balance) * 100) / 100 : 0,
     totalDays,
     dailyStorageCost: Math.round(dailyStorageCost * 100) / 100,
+    // Task #A4 — raw values for math callers that want one final rounding pass.
+    rawStorageCostPerTonne,
+    rawCurrentBalance: balance,
+    rawTotalStorageCost: totalStorageCost,
   };
 }

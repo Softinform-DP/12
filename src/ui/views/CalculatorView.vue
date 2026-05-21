@@ -33,6 +33,14 @@ const settings = useSettingsStore();
 const cultureStore = useCultureStore();
 const ledger = useGrainLedgerStore();
 
+// Bug #87-D: format the loaded-from-history timestamp for the banner
+function formatLoadedDate(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(settings.language === 'uk' || settings.language === 'ru' ? 'uk-UA' : settings.language, { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
 // Load elevators, cultures, and restore persisted calculator state
 onMounted(async () => {
   await Promise.all([elevatorStore.load(), cultureStore.load(), ledger.load()]);
@@ -620,6 +628,16 @@ async function doReceiveGrain(note?: string) {
     // Create ledger receipt
     const input = calc.buildInput();
     const r = calc.result;
+    // Bug #88-A: totalValue must use the weight basis matching the price type.
+    // Was always creditedWeight, undercounting batches priced per physical tonne.
+    const valueWeight = calc.grainPriceType === GrainPriceType.PhysicalWeight ? input.inputWeight : r.creditedWeight;
+    // Bug #88-E: serviceCostPerTonne stored WITHOUT storage. Storage is computed
+    // dynamically by LedgerView from op.date to today (single source of truth,
+    // no double-count). The full breakdown still retains the planned storage
+    // cost for audit purposes (Bug #88-D).
+    const serviceWithoutStorage = r.creditedWeight > 0
+      ? Math.round(((r.loadingCost + r.dryingCost + r.cleaningCost + r.unloadingCost + r.logisticsCost + input.additionalCosts) / r.creditedWeight) * 100) / 100
+      : 0;
     const op = await ledger.addReceipt({
       elevatorId: calc.selectedElevatorId,
       elevatorName: calc.selectedElevatorName,
@@ -629,10 +647,28 @@ async function doReceiveGrain(note?: string) {
       creditedWeight: r.creditedWeight,
       humidity: input.inputHumidity,
       mixin: input.inputMixin,
+      baseHumidity: input.baseHumidity,                                         // Bug #88-C
+      baseMixin: input.baseMixin,                                               // Bug #88-C
       pricePerTonne: calc.grainPrice > 0 ? calc.grainPrice : undefined,
       priceType: calc.grainPriceType,
-      totalValue: calc.grainPrice > 0 ? Math.round(r.creditedWeight * calc.grainPrice * 100) / 100 : undefined,
-      serviceCostPerTonne: r.costPerCreditedTonne > 0 ? r.costPerCreditedTonne : undefined,
+      totalValue: calc.grainPrice > 0 ? Math.round(valueWeight * calc.grainPrice * 100) / 100 : undefined,
+      serviceCostPerTonne: serviceWithoutStorage > 0 ? serviceWithoutStorage : undefined,
+      // Bug #88-D: full per-receipt breakdown for retrospective audit
+      breakdown: r.creditedWeight > 0 ? {
+        humidityLossPercent: r.humidityLossPercent,
+        mixinLossPercent: r.mixinLossPercent,
+        dryingTP: r.dryingTonnePercents,
+        cleaningTP: r.cleaningTonnePercents,
+        costs: {
+          loading: r.loadingCost,
+          drying: r.dryingCost,
+          cleaning: r.cleaningCost,
+          storage: r.storageCost,
+          unloading: r.unloadingCost,
+          logistics: r.logisticsCost,
+          additional: input.additionalCosts,
+        },
+      } : undefined,
       note,
     });
     if (op) {
@@ -667,6 +703,15 @@ async function shareResult() {
 
 <template>
   <div class="calculator-view" :class="{ 'has-elevator': hasElevator }">
+    <!-- Bug #87-D: historical-view banner -->
+    <div v-if="calc.loadedFromRecordId" class="historical-banner">
+      <span class="historical-banner-icon">📅</span>
+      <span class="historical-banner-text">
+        {{ t('history.loadedFrom') }} {{ formatLoadedDate(calc.loadedFromRecordAt) }}
+      </span>
+      <button class="historical-banner-close" @click="calc.clearLoadedFromRecord()" :aria-label="t('common.close')">×</button>
+    </div>
+
     <!-- Setup hints -->
     <div v-if="elevatorStore.elevators.length === 0" class="hint-banner" @click="router.push('/elevators/new')">
       <div class="hint-icon">
@@ -1195,6 +1240,36 @@ async function shareResult() {
 .note-actions .btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
 .note-actions .btn-primary { background: var(--color-primary); color: #fff; }
 .note-actions .btn-secondary { background: var(--color-secondary-bg); color: var(--color-text); }
+.historical-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  background: #fff8e1;
+  border-left: 4px solid #ffc107;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #5d4037;
+}
+.theme-dark .historical-banner {
+  background: rgba(255, 193, 7, 0.12);
+  color: #ffe082;
+}
+.historical-banner-icon { font-size: 18px; line-height: 1; }
+.historical-banner-text { flex: 1; }
+.historical-banner-close {
+  border: none;
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+  padding: 0 4px;
+  min-width: 32px; min-height: 32px;
+}
+.historical-banner-close:active { opacity: 0.6; }
+
 .calculator-view {
   display: flex;
   flex-direction: column;

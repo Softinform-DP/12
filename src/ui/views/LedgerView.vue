@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useGrainLedgerStore, type GrainBalance } from '../stores/useGrainLedgerStore';
 import { useElevatorStore } from '../stores/useElevatorStore';
@@ -15,7 +15,6 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { useConfirmSheet } from '../composables/useConfirmSheet';
 import { paywall } from '../../services/Paywall';
 import { ledgerPdfExport } from '../../services/LedgerPdfExport';
-import { calculateCumulativeStorageCost, type StorageCostOperation } from '../../services/CumulativeStorageService';
 import type { GrainOperation } from '../../domain/interfaces/types';
 
 const { t } = useI18n();
@@ -184,18 +183,56 @@ const formCredited = computed(() => {
   );
 });
 
-const formWriteOffPrice = computed(() => {
-  if (!isDispatch.value || !effectiveElevatorId.value || !effectiveCulture.value || !formCredited.value) return 0;
-  return ledger.getWriteOffPrice(effectiveElevatorId.value, effectiveCulture.value, formCredited.value);
+// Preview computes the SAME snapshot that submitForm will save (Task #M1 fix).
+// Previously used getWriteOffPrice (purchase only, weighted-only) — could mismatch
+// the locked method or omit storage/services. Now identical to actual write-off.
+const formWriteOffSnapshot = computed(() => {
+  if (!isDispatch.value || !effectiveElevatorId.value || !effectiveCulture.value || !formCredited.value) return null;
+  const elevator = elevatorStore.elevators.find(e => e.id === effectiveElevatorId.value);
+  const storageRate = elevator?.rates.storageRate ?? 0;
+  return ledger.getWriteOffSnapshot(
+    effectiveElevatorId.value,
+    effectiveCulture.value,
+    formCredited.value,
+    storageRate,
+  );
 });
 
+/** Full cost basis (purchase + storage + services) per credited tonne of the dispatched grain. */
+const formWriteOffPrice = computed(() => {
+  const s = formWriteOffSnapshot.value;
+  if (!s) return 0;
+  return Math.round((s.writeOffPurchasePerTonne + s.writeOffStoragePerTonne + s.writeOffServicesPerTonne) * 100) / 100;
+});
+
+/** Full cost basis in currency for the dispatched batch. */
 const formWriteOffValue = computed(() => {
-  if (!formCredited.value || !formWriteOffPrice.value) return 0;
-  return Math.round(formCredited.value * formWriteOffPrice.value * 100) / 100;
+  const s = formWriteOffSnapshot.value;
+  return s ? s.writeOffCostBasisTotal : 0;
+});
+
+/** Current balance in the target pool — used to validate dispatch doesn't exceed it (Task #R6). */
+const formPoolBalance = computed(() => {
+  if (!effectiveElevatorId.value || !effectiveCulture.value) return 0;
+  const b = ledger.activeBalances.find(
+    bal => bal.elevatorId === effectiveElevatorId.value && bal.cultureName === effectiveCulture.value,
+  );
+  return b?.balance ?? 0;
+});
+
+/** Dispatch over-weight detection (Task #R6).
+ *  UI blocks submit when user requests more than the pool has — otherwise
+ *  `getWriteOffSnapshot` would silently return zeros (defensive R1 guard)
+ *  and the operation would save with empty cost basis. */
+const formDispatchOverBalance = computed(() => {
+  if (!isDispatch.value || !formCredited.value) return false;
+  // Allow tiny float-precision over-shoot (0.001 t = 1 kg).
+  return formCredited.value > formPoolBalance.value + 0.001;
 });
 
 const formCanSubmit = computed(() =>
   !!effectiveElevatorId.value && !!effectiveCulture.value && !!formWeight.value && formWeight.value > 0
+    && !formDispatchOverBalance.value
 );
 
 async function submitForm() {
@@ -231,10 +268,41 @@ async function submitForm() {
     });
     if (op) { toast.show(t('ledger.received'), 'success'); formMode.value = null; }
   } else {
+    // Task #25 — full cost-basis snapshot at dispatch time.
+    // Reuse the same computed snapshot that preview displays (Task #M1 — preview/save consistency).
+    const snap = formWriteOffSnapshot.value
+      ?? ledger.getWriteOffSnapshot(elId, culName, formCredited.value, elevator?.rates.storageRate ?? 0);
+
+    // Sale price handling (note #2 from round 2):
+    //   - If user entered sale price → totalValue = credited × sale, realized margin computed.
+    //   - If empty → "neutral removal" (spoilage/transfer): totalValue/pricePerTonne stay undefined,
+    //     realized margin = 0, salePriceProvided=false (UI badges differently).
+    const userSalePrice = formPrice.value && formPrice.value > 0 ? formPrice.value : null;
+    const salePriceProvided = userSalePrice !== null;
+    const pricePerTonne = userSalePrice ?? undefined;
+    const totalValue = userSalePrice !== null
+      ? Math.round(formCredited.value * userSalePrice * 100) / 100
+      : undefined;
+    // For realized margin: when no sale price, treat revenue = cost basis (margin 0).
+    const effectiveRevenue = totalValue ?? snap.writeOffCostBasisTotal;
+    const realizedMargin = Math.round((effectiveRevenue - snap.writeOffCostBasisTotal) * 100) / 100;
+    const realizedMarginPerTonne = formCredited.value > 0
+      ? Math.round(realizedMargin / formCredited.value * 100) / 100
+      : 0;
+
     const op = await ledger.addDispatch({
       ...common,
-      pricePerTonne: formWriteOffPrice.value > 0 ? formWriteOffPrice.value : undefined,
-      totalValue: formWriteOffValue.value > 0 ? formWriteOffValue.value : undefined,
+      pricePerTonne,
+      totalValue,
+      // Margin snapshot (task #23 fields)
+      writeOffPurchasePerTonne: snap.writeOffPurchasePerTonne,
+      writeOffStoragePerTonne: snap.writeOffStoragePerTonne,
+      writeOffServicesPerTonne: snap.writeOffServicesPerTonne,
+      writeOffCostBasisTotal: snap.writeOffCostBasisTotal,
+      realizedMargin,
+      realizedMarginPerTonne,
+      valuationMethodUsed: snap.method,
+      salePriceProvided,
     });
     if (op) { toast.show(t('ledger.dispatched'), 'success'); formMode.value = null; }
   }
@@ -243,6 +311,56 @@ async function submitForm() {
 // ─── Expanded balance & operations ───────────────────────
 const expandedKey = ref<string | null>(null);
 const editingOpId = ref<string | null>(null);
+
+// Task #29 — inline market price edit on balance card.
+const editingPriceKey = ref<string | null>(null);
+const editingPriceValue = ref<number | null>(null);
+const priceInputRef = ref<HTMLInputElement | null>(null);
+
+function priceKey(elevatorId: string, cultureName: string): string {
+  return `${elevatorId}::${cultureName}`;
+}
+
+async function startEditPrice(elevatorId: string, cultureName: string, currentPrice: number) {
+  editingPriceKey.value = priceKey(elevatorId, cultureName);
+  editingPriceValue.value = currentPrice > 0 ? currentPrice : null;
+  // Task #T7.9 — autofocus + select-all on mobile so user types immediately.
+  await nextTick();
+  priceInputRef.value?.focus();
+  priceInputRef.value?.select();
+}
+
+function cancelEditPrice() {
+  editingPriceKey.value = null;
+  editingPriceValue.value = null;
+}
+
+/** Task #T7.8 — strict numeric validation. v-model.number can yield '', NaN, or Infinity
+ *  on empty / invalid input; without this guard those would persist as garbage. */
+function isValidPrice(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
+async function savePrice(elevatorId: string, cultureName: string) {
+  const newPrice = editingPriceValue.value;
+  if (!isValidPrice(newPrice)) {
+    cancelEditPrice();
+    return;
+  }
+  const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
+  const culture = cultureStore.cultures.find(c => c.name === cultureName);
+  if (!elevator || !culture) {
+    toast.show(t('common.error'), 'error');
+    cancelEditPrice();
+    return;
+  }
+  // Per-elevator override (precedence over global culture price).
+  const nextPrices = { ...(elevator.culturePrices ?? {}), [culture.id]: newPrice };
+  const updated = await elevatorStore.update(elevatorId, { culturePrices: nextPrices });
+  toast.show(t(updated ? 'ledger.priceUpdated' : 'common.error'), updated ? 'success' : 'error');
+  cancelEditPrice();
+}
+
 
 const editPhysicalWeight = ref<number | null>(null);
 const editHumidity = ref<number | null>(null);
@@ -305,63 +423,72 @@ function canUnarchive(b: { elevatorId: string; cultureName: string; periodTo?: s
   return !ledger.activeBalances.some(ab => ab.elevatorId === b.elevatorId && ab.cultureName === b.cultureName);
 }
 
+/**
+ * Cost analysis for a balance card.
+ *
+ * Task #A9 — uses `getWriteOffSnapshot` so display is consistent with what dispatch
+ * would ACTUALLY compute (same locked method, same storage attribution, same services).
+ * Previously this function ran its own simple weighted average regardless of pool's
+ * locked method, causing visible mismatches for FIFO-locked pools.
+ *
+ * Returns `null` if:
+ *  - pool has no receipts (nothing to analyze)
+ *  - any receipt is missing purchase price (incomplete data)
+ *  - current balance is zero (nothing held)
+ */
 function getCostAnalysis(elevatorId: string, cultureName: string) {
+  const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
+  if (!elevator) return null;
+
   const lastCutoff = getLastCutoff(elevatorId, cultureName);
-  const ops = ledger.operations.filter(o => o.elevatorId === elevatorId && o.cultureName === cultureName && (!lastCutoff || o.createdAt > lastCutoff));
+  const ops = ledger.operations.filter(o =>
+    o.elevatorId === elevatorId && o.cultureName === cultureName && (!lastCutoff || o.createdAt > lastCutoff));
   const receipts = ops.filter(o => o.type === 'receipt');
   if (receipts.length === 0) return null;
 
-  // Need at least purchase prices to show anything
+  // Need at least purchase prices to show meaningful analysis.
   const hasAllPrices = receipts.every(r => r.pricePerTonne && r.pricePerTonne > 0);
   if (!hasAllPrices) return null;
 
-  const totalCredited = receipts.reduce((s, r) => s + r.creditedWeight, 0);
-  if (totalCredited <= 0) return null;
+  // Current pool balance — use it as the "what if I sold everything now" dispatch weight.
+  const bal = ledger.activeBalances.find(b => b.elevatorId === elevatorId && b.cultureName === cultureName);
+  if (!bal || bal.balance <= 0) return null;
 
-  // Weighted average purchase price
+  // Single source of truth: lock-aware snapshot.
+  const storageRate = elevator.rates.storageRate ?? 0;
+  const snap = ledger.getWriteOffSnapshot(elevatorId, cultureName, bal.balance, storageRate);
+
   const r2 = (v: number) => Math.round(v * 100) / 100;
-  const avgPurchasePrice = r2(receipts.reduce((s, r) => s + r.creditedWeight * (r.pricePerTonne ?? 0), 0) / totalCredited);
 
-  // Service cost (reception + drying + cleaning) — only if ALL receipts came from calculator
+  // Services data completeness — mirrors snapshot's mixed-pool guard.
   const hasAllServiceCosts = receipts.every(r => r.serviceCostPerTonne != null && r.serviceCostPerTonne > 0);
-  const avgServiceCost = hasAllServiceCosts
-    ? r2(receipts.reduce((s, r) => s + r.creditedWeight * (r.serviceCostPerTonne ?? 0), 0) / totalCredited)
-    : null;
 
-  // Ongoing storage cost (cumulative daily)
-  const elevator = elevatorStore.elevators.find(e => e.id === elevatorId);
-  const storageRate = elevator?.rates.storageRate ?? 0;
-  let ongoingStoragePerTonne = 0;
-  if (storageRate > 0) {
-    const storageOps: StorageCostOperation[] = ops.map(o => ({
-      type: o.type, date: o.date, creditedWeight: o.creditedWeight,
-      pricePerTonne: o.pricePerTonne, totalValue: o.totalValue,
-    }));
-    ongoingStoragePerTonne = calculateCumulativeStorageCost(storageOps, storageRate).storageCostPerTonne;
-  }
-
-  // Full cost = purchase + services + storage (breakeven point for entire operation)
-  const fullCostPerTonne = avgServiceCost !== null
-    ? r2(avgPurchasePrice + avgServiceCost + ongoingStoragePerTonne)
-    : null;
-
-  // Sell price
+  // Sell price — per-elevator override > global culture history fallback.
   let sellPrice = 0;
   const culture = cultureStore.cultures.find(c => c.name === cultureName);
-  if (elevator?.culturePrices && culture) sellPrice = elevator.culturePrices[culture.id] ?? 0;
+  if (elevator.culturePrices && culture) sellPrice = elevator.culturePrices[culture.id] ?? 0;
   if (!sellPrice && culture) sellPrice = cultureStore.getCurrentPrice(culture);
 
-  // Profit = sell price - full cost (real profit including all expenses)
+  // Full cost basis per tonne — derived from snapshot's per-balance total
+  // (already includes all three components with the locked method's math).
+  // Only meaningful when service data is complete; otherwise we lack a component.
+  const fullCostPerTonne = hasAllServiceCosts
+    ? r2(snap.writeOffCostBasisTotal / bal.balance)
+    : null;
+
   const profitPerTonne = fullCostPerTonne !== null && sellPrice > 0
-    ? r2(sellPrice - fullCostPerTonne) : null;
+    ? r2(sellPrice - fullCostPerTonne)
+    : null;
 
   return {
-    avgPurchasePrice,
-    avgServiceCost,
-    ongoingStoragePerTonne: ongoingStoragePerTonne > 0 ? r2(ongoingStoragePerTonne) : null,
+    avgPurchasePrice: snap.writeOffPurchasePerTonne,
+    avgServiceCost: hasAllServiceCosts ? snap.writeOffServicesPerTonne : null,
+    ongoingStoragePerTonne: snap.writeOffStoragePerTonne > 0 ? snap.writeOffStoragePerTonne : null,
     fullCostPerTonne,
     sellPrice,
     profitPerTonne,
+    /** Task #A9 — for UI badge: which valuation method drove these numbers. */
+    method: snap.method,
   };
 }
 
@@ -418,6 +545,26 @@ const editCredited = computed(() => {
 
 async function submitEdit() {
   if (!editingOpId.value || !editPhysicalWeight.value) return;
+  const original = ledger.operations.find(o => o.id === editingOpId.value);
+  if (!original) return;
+
+  // Task #28 — block math-field edits on non-final operations.
+  // Note-only changes are always permitted (no check needed for them).
+  const mathChanged =
+    original.physicalWeight !== editPhysicalWeight.value ||
+    (original.humidity ?? null) !== (editHumidity.value ?? null) ||
+    (original.mixin ?? null) !== (editMixin.value ?? null) ||
+    original.date !== editDate.value ||
+    (original.pricePerTonne ?? null) !== (editPricePerTonne.value ?? null);
+
+  if (mathChanged) {
+    const check = ledger.canEditMathFields(original.id);
+    if (!check.ok) {
+      toast.show(t('ledger.cantEditNonFinal', { count: check.blockingCount }), 'info');
+      return;
+    }
+  }
+
   const cw = editCredited.value ?? editPhysicalWeight.value;
   const data: Partial<GrainOperation> = {
     physicalWeight: editPhysicalWeight.value,
@@ -439,6 +586,14 @@ async function submitEdit() {
 
 // ─── Delete ──────────────────────────────────────────────
 async function deleteOperation(id: string) {
+  // Task #28 — block delete of non-final operations to keep FIFO/cost-basis
+  // consistent. User must delete newer ops first or create a compensating adjustment.
+  const check = ledger.canDeleteOperation(id);
+  if (!check.ok && check.blockingCount > 0) {
+    toast.show(t('ledger.cantDeleteNonFinal', { count: check.blockingCount }), 'info');
+    return;
+  }
+
   const ok = await confirm({
     title: t('ledger.confirmDelete'),
     destructive: true,
@@ -492,6 +647,32 @@ async function previewShare() {
     await ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
   } catch (e) {
     console.error('Form 36 PDF share failed:', e);
+    toast.show(t('common.error'), 'error');
+  }
+}
+
+/**
+ * Task #31 — generate «Аналіз партії» PDF for a balance card.
+ *
+ * Uses the same cost-analysis data the balance card displays (lock-aware
+ * snapshot), so the PDF shows numbers identical to what user sees on screen.
+ */
+async function exportAnalysis(bal: GrainBalance) {
+  if (!paywall.canExport()) {
+    toast.show(t('settings.exportLimit'), 'info');
+    return;
+  }
+  const ca = costAnalysisMap.value.get(`${bal.elevatorId}::${bal.cultureName}`);
+  if (!ca) {
+    toast.show(t('common.error'), 'error');
+    return;
+  }
+  // All operations for this active pool (after last cutoff).
+  const ops = getOps(bal.elevatorId, bal.cultureName);
+  try {
+    await ledgerPdfExport.generateAnalysisReport(bal, ops, ca, settings.language, nf.currencySymbol.value);
+  } catch (e) {
+    console.error('Analysis PDF generation failed:', e);
     toast.show(t('common.error'), 'error');
   }
 }
@@ -576,7 +757,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
           <AppInput v-model="formHumidity" :label="t('ledger.humidityLabel')" :min="0" :max="100" :intDigits="2" :decDigits="2" suffix="%" :placeholder="formBase ? String(formBase.baseHumidity) : ''" />
           <AppInput v-model="formMixin" :label="t('ledger.mixinLabel')" :min="0" :max="100" :intDigits="2" :decDigits="2" suffix="%" :placeholder="formBase ? String(formBase.baseMixin) : ''" />
         </div>
-        <AppInput v-if="isReceipt" v-model="formPrice" :label="t('calc.grainPrice')" :min="0" :intDigits="8" :decDigits="2" :suffix="nf.currencySymbol.value + '/т'" />
+        <AppInput v-model="formPrice" :label="isReceipt ? t('calc.grainPrice') : t('ledger.salePrice')" :min="0" :intDigits="8" :decDigits="2" :suffix="nf.currencySymbol.value + '/т'" :placeholder="isDispatch ? t('ledger.salePricePlaceholder') : ''" />
         <div class="form-group">
           <label class="form-label">{{ t('ledger.note') }}</label>
           <textarea v-model="formNote" class="form-input form-textarea" rows="1" :placeholder="t('ledger.notePlaceholder')"></textarea>
@@ -588,8 +769,19 @@ const showGeneralButtons = computed(() => !expandedKey.value);
           </div>
           <div class="form-preview-sub">{{ nf.formatNumber(formWeight, 3) }} т → {{ nf.formatNumber(formCredited, 3) }} т</div>
           <div v-if="isDispatch && formWriteOffValue > 0" class="form-preview-row">
-            <span>{{ t('ledger.writeOffValue') }}</span>
+            <span>
+              {{ t('ledger.writeOffValue') }}
+              <small style="opacity:0.7;display:block;font-size:11px;">
+                {{ t('ledger.writeOffValueHint') }}
+                <template v-if="formWriteOffSnapshot">
+                  · {{ t('dashboard.method') }}: <strong>{{ t(`dashboard.method_${formWriteOffSnapshot.method}`) }}</strong>
+                </template>
+              </small>
+            </span>
             <span class="form-preview-val">≈ {{ nf.formatMoney(formWriteOffValue) }}</span>
+          </div>
+          <div v-if="formDispatchOverBalance" class="form-preview-row" style="color:var(--color-error);font-weight:600;">
+            <span>⚠️ {{ t('ledger.overBalanceWarn', { balance: nf.formatNumber(formPoolBalance, 3) }) }}</span>
           </div>
           <div v-if="isReceipt && formPrice && formPrice > 0" class="form-preview-row">
             <span>{{ t('ledger.value') }}</span>
@@ -643,6 +835,11 @@ const showGeneralButtons = computed(() => !expandedKey.value);
 
         <!-- Inline cost analysis -->
         <div v-if="b.balance > 0 && costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)" class="cost-analysis">
+          <!-- Task #A9 — visible method indicator so user understands which math is driving these numbers -->
+          <div class="cost-method-badge" :class="`cost-method-badge--${costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method}`">
+            <span>{{ t('dashboard.method') }}:</span>
+            <strong>{{ t(`dashboard.method_${costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method}`) }}</strong>
+          </div>
           <div class="cost-row">
             <span class="cost-label">{{ t('dashboard.purchasePrice') }}</span>
             <span class="cost-val">{{ nf.formatMoney(costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.avgPurchasePrice) }}{{ t('calc.unitPerTonne') }}</span>
@@ -658,6 +855,46 @@ const showGeneralButtons = computed(() => !expandedKey.value);
           <div v-if="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.fullCostPerTonne !== null" class="cost-row cost-row--basis">
             <span class="cost-label cost-label--bold">{{ t('dashboard.fullCost') }}</span>
             <span class="cost-val cost-val--bold">{{ nf.formatMoney(costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.fullCostPerTonne!) }}{{ t('calc.unitPerTonne') }}</span>
+          </div>
+          <!-- Task #29 — inline-editable market price -->
+          <div class="cost-row cost-row--market">
+            <span class="cost-label">{{ t('dashboard.marketPrice') }}</span>
+            <template v-if="editingPriceKey === priceKey(b.elevatorId, b.cultureName)">
+              <span class="cost-val-inline">
+                <input
+                  ref="priceInputRef"
+                  type="number"
+                  inputmode="decimal"
+                  class="cost-price-input"
+                  v-model.number="editingPriceValue"
+                  step="1"
+                  min="0"
+                  @keydown.enter="savePrice(b.elevatorId, b.cultureName)"
+                  @keydown.escape="cancelEditPrice"
+                  @click.stop
+                />
+                <button class="cost-price-btn" @click.stop="savePrice(b.elevatorId, b.cultureName)" aria-label="save">✓</button>
+                <button class="cost-price-btn cost-price-btn--cancel" @click.stop="cancelEditPrice" aria-label="cancel">✕</button>
+              </span>
+            </template>
+            <span
+              v-else
+              class="cost-val cost-val--editable"
+              role="button"
+              tabindex="0"
+              :aria-label="t('dashboard.marketPrice')"
+              @click.stop="startEditPrice(b.elevatorId, b.cultureName, costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.sellPrice)"
+              @keydown.enter.prevent="startEditPrice(b.elevatorId, b.cultureName, costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.sellPrice)"
+              @keydown.space.prevent="startEditPrice(b.elevatorId, b.cultureName, costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.sellPrice)"
+            >
+              <template v-if="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.sellPrice > 0">
+                {{ nf.formatMoney(costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.sellPrice) }}{{ t('calc.unitPerTonne') }}
+              </template>
+              <template v-else>
+                <em style="opacity:0.6;">{{ t('dashboard.marketPriceTap') }}</em>
+              </template>
+              <span style="opacity:0.5;margin-left:6px;">✏️</span>
+            </span>
           </div>
           <div v-if="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.profitPerTonne !== null" class="cost-row" :class="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.profitPerTonne! >= 0 ? 'cost-row--profit' : 'cost-row--loss'">
             <span class="cost-label cost-label--bold">{{ t('dashboard.profitLoss') }}</span>
@@ -705,7 +942,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
             <AppInput v-model="formHumidity" :label="t('ledger.humidityLabel')" :min="0" :max="100" :intDigits="2" :decDigits="2" suffix="%" :placeholder="formBase ? String(formBase.baseHumidity) : ''" />
             <AppInput v-model="formMixin" :label="t('ledger.mixinLabel')" :min="0" :max="100" :intDigits="2" :decDigits="2" suffix="%" :placeholder="formBase ? String(formBase.baseMixin) : ''" />
           </div>
-          <AppInput v-if="isReceipt" v-model="formPrice" :label="t('calc.grainPrice')" :min="0" :intDigits="8" :decDigits="2" :suffix="nf.currencySymbol.value + '/т'" />
+          <AppInput v-model="formPrice" :label="isReceipt ? t('calc.grainPrice') : t('ledger.salePrice')" :min="0" :intDigits="8" :decDigits="2" :suffix="nf.currencySymbol.value + '/т'" :placeholder="isDispatch ? t('ledger.salePricePlaceholder') : ''" />
           <div class="form-group">
             <label class="form-label">{{ t('ledger.note') }}</label>
             <textarea v-model="formNote" class="form-input form-textarea" rows="1" :placeholder="t('ledger.notePlaceholder')"></textarea>
@@ -805,6 +1042,11 @@ const showGeneralButtons = computed(() => !expandedKey.value);
         <button class="swipe-btn-preview" @click="openLedgerPreview(b)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           {{ t('ledger.preview') }}
+        </button>
+        <!-- Task #31 — Analysis report -->
+        <button class="swipe-btn-analysis" @click="exportAnalysis(b)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg>
+          {{ t('ledger.analysis') }}
         </button>
         <button class="swipe-btn-archive" @click="archiveBalance(b.elevatorId, b.elevatorName, b.cultureName)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
@@ -946,12 +1188,75 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .cost-row--profit .cost-val { color: #1b5e20; }
 .cost-row--loss .cost-label,
 .cost-row--loss .cost-val { color: #b71c1c; }
-.theme-dark .cost-row--profit { background: rgba(76, 175, 80, 0.18); }
-.theme-dark .cost-row--loss { background: rgba(239, 83, 80, 0.18); }
+/* Task #10/Polish — softer dark pastels for profit/loss (Tailwind green/red 400).
+   Replaces bright saturated greens/reds (#81c784 / #ef9a9a) with cooler pastels
+   that don't burn at night. Background tint also dialed down. */
+.theme-dark .cost-row--profit { background: rgba(74, 222, 128, 0.12); }
+.theme-dark .cost-row--loss { background: rgba(248, 113, 113, 0.12); }
 .theme-dark .cost-row--profit .cost-label,
-.theme-dark .cost-row--profit .cost-val { color: #81c784; }
+.theme-dark .cost-row--profit .cost-val { color: #4ade80; }
 .theme-dark .cost-row--loss .cost-label,
-.theme-dark .cost-row--loss .cost-val { color: #ef9a9a; }
+.theme-dark .cost-row--loss .cost-val { color: #f87171; }
+
+/* Task #A9 — valuation method badge */
+.cost-method-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  margin-bottom: 4px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text-secondary);
+}
+.cost-method-badge strong { font-weight: 600; color: var(--color-text); }
+.cost-method-badge--fifo strong { color: #1565c0; }
+.cost-method-badge--weighted_average strong { color: #6a1b9a; }
+.theme-dark .cost-method-badge--fifo strong { color: #64b5f6; }
+.theme-dark .cost-method-badge--weighted_average strong { color: #ce93d8; }
+
+/* Task #29 — inline market price edit */
+.cost-row--market { font-style: italic; }
+.cost-val--editable {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background 0.15s ease;
+}
+.cost-val--editable:hover,
+.cost-val--editable:focus-visible {
+  background: var(--color-secondary-bg);
+  outline: none;
+}
+.cost-val-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cost-price-input {
+  width: 80px;
+  padding: 2px 6px;
+  font: inherit;
+  text-align: right;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.cost-price-btn {
+  width: 28px; height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px;
+}
+.cost-price-btn:active { transform: scale(0.95); }
+.cost-price-btn--cancel { color: var(--color-error); }
 
 /* Base indicators info */
 .base-info {

@@ -15,8 +15,11 @@ const config: CapacitorConfig = {
       launchAutoHide: true,
     },
     StatusBar: {
+      // Capacitor: 'light' means "for light backgrounds" → produces DARK icons.
+      // Opposite of intuition — trap for the unwary.
       style: 'light',
-      backgroundColor: '#2E7D32',
+      backgroundColor: '#00000000',
+      overlaysWebView: true,
     },
     Keyboard: {
       // 'body' resize lets Capacitor shrink the body element by the

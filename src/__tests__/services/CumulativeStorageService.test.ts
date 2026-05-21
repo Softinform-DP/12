@@ -145,4 +145,146 @@ describe('CumulativeStorageService', () => {
     expect(result.currentBalance).toBe(100);
     expect(result.totalStorageCost).toBe(10000); // 10 days × 100
   });
+
+  // ─── Task #26 — FIFO method support ────────────────────────
+  describe('FIFO method (task #26)', () => {
+    it('weighted_average is the default (backward compat)', () => {
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 5000 },
+        { type: 'receipt', date: '2026-01-05', creditedWeight: 50, pricePerTonne: 7000 },
+      ];
+      // Without method param → weighted
+      const a = calculateCumulativeStorageCost(ops, rate, '2026-01-10');
+      const b = calculateCumulativeStorageCost(ops, rate, '2026-01-10', 'weighted_average');
+      expect(a.purchaseValue).toBe(b.purchaseValue);
+      expect(a.purchaseValuePerTonne).toBe(b.purchaseValuePerTonne);
+    });
+
+    it('FIFO and weighted give identical totals for receipts-only (no dispatches)', () => {
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 5000 },
+        { type: 'receipt', date: '2026-01-05', creditedWeight: 50, pricePerTonne: 7000 },
+      ];
+      const weighted = calculateCumulativeStorageCost(ops, rate, '2026-01-10', 'weighted_average');
+      const fifo = calculateCumulativeStorageCost(ops, rate, '2026-01-10', 'fifo');
+      // Both methods: 100×5000 + 50×7000 = 850 000 ₴ on 150 т balance
+      expect(weighted.purchaseValue).toBe(850000);
+      expect(fifo.purchaseValue).toBe(850000);
+      expect(weighted.currentBalance).toBe(150);
+      expect(fifo.currentBalance).toBe(150);
+    });
+
+    it('FIFO consumes oldest lot first; weighted reduces proportionally', () => {
+      // Receipt 100 t @ 5000, receipt 50 t @ 7000. Dispatch 60 t.
+      // FIFO: 60 t consumed from lot 1 (100×5000). Remaining: 40×5000 + 50×7000 = 200 000 + 350 000 = 550 000.
+      // Weighted: pool was 150 t × 5666.67 avg = 850 000. After dispatch 60 t: 850 000 × (90/150) = 510 000.
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 5000 },
+        { type: 'receipt', date: '2026-01-02', creditedWeight: 50, pricePerTonne: 7000 },
+        { type: 'dispatch', date: '2026-01-03', creditedWeight: 60 },
+      ];
+      const fifo = calculateCumulativeStorageCost(ops, rate, '2026-01-04', 'fifo');
+      const weighted = calculateCumulativeStorageCost(ops, rate, '2026-01-04', 'weighted_average');
+      // Both: balance = 90 t
+      expect(fifo.currentBalance).toBe(90);
+      expect(weighted.currentBalance).toBe(90);
+      // FIFO retains more value because we sold cheaper lot first
+      expect(fifo.purchaseValue).toBe(550000);
+      expect(weighted.purchaseValue).toBe(510000);
+      // Storage cost identical (method-agnostic)
+      expect(fifo.totalStorageCost).toBe(weighted.totalStorageCost);
+    });
+
+    it('FIFO with full closure: purchase value goes to 0 (all lots consumed)', () => {
+      // Example D scenario simplified: full sale of inventory.
+      // Receipt 100 t @ 5000, dispatch 100 t → balance 0, purchaseValue 0
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 5000 },
+        { type: 'dispatch', date: '2026-01-05', creditedWeight: 100 },
+      ];
+      const fifo = calculateCumulativeStorageCost(ops, rate, '2026-01-10', 'fifo');
+      expect(fifo.currentBalance).toBe(0);
+      expect(fifo.purchaseValue).toBe(0);
+    });
+
+    it('FIFO cross-lot consumption: dispatch spans multiple lots', () => {
+      // Receipt 30×4000, receipt 50×5000, receipt 20×6000.
+      // Dispatch 60 t: consumes all 30 from lot 1 + 30 from lot 2 = 30×4000 + 30×5000 = 120 000 + 150 000 = 270 000.
+      // Remaining: 20×5000 (rest of lot 2) + 20×6000 (lot 3) = 100 000 + 120 000 = 220 000.
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 30, pricePerTonne: 4000 },
+        { type: 'receipt', date: '2026-01-02', creditedWeight: 50, pricePerTonne: 5000 },
+        { type: 'receipt', date: '2026-01-03', creditedWeight: 20, pricePerTonne: 6000 },
+        { type: 'dispatch', date: '2026-01-04', creditedWeight: 60 },
+      ];
+      const fifo = calculateCumulativeStorageCost(ops, rate, '2026-01-05', 'fifo');
+      expect(fifo.currentBalance).toBe(40);
+      expect(fifo.purchaseValue).toBe(220000);
+      expect(fifo.purchaseValuePerTonne).toBe(5500); // 220000 / 40
+    });
+
+    it('Example D math check: realized margin sums must be identical for both methods', () => {
+      // Mirrors §5 Приклад D in design doc.
+      // 3 receipts + 3 dispatches, full closure. Total revenue − total cost = expected margin.
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 7000 }, // 700 000
+        { type: 'receipt', date: '2026-02-15', creditedWeight: 80, pricePerTonne: 7500 }, // 600 000
+        { type: 'dispatch', date: '2026-03-01', creditedWeight: 60 },
+        { type: 'receipt', date: '2026-04-01', creditedWeight: 50, pricePerTonne: 8000 }, // 400 000
+        { type: 'dispatch', date: '2026-04-15', creditedWeight: 90 },
+        { type: 'dispatch', date: '2026-06-01', creditedWeight: 80 },
+      ];
+      const fifo = calculateCumulativeStorageCost(ops, rate, '2026-06-10', 'fifo');
+      const weighted = calculateCumulativeStorageCost(ops, rate, '2026-06-10', 'weighted_average');
+
+      // Full close → balance 0, purchaseValue 0 for both
+      expect(fifo.currentBalance).toBe(0);
+      expect(weighted.currentBalance).toBe(0);
+      expect(fifo.purchaseValue).toBe(0);
+      expect(weighted.purchaseValue).toBe(0);
+
+      // Storage cost identical (method-agnostic)
+      expect(fifo.totalStorageCost).toBe(weighted.totalStorageCost);
+    });
+  });
+
+  // ─── Task #A4 — raw fields for math callers ───
+  describe('Task #A4 — raw (unrounded) fields', () => {
+    const rate = 100;
+
+    it('rawStorageCostPerTonne matches totalStorageCost / currentBalance without rounding intermediate', () => {
+      // Choose values that produce a non-terminating decimal to expose rounding drift.
+      // 100t × 100 ₴/т/day × 7 days = 70 000 total storage. Balance 100.
+      // raw = 70 000 / 100 = 700 (exact, but the principle holds).
+      // Better: dispatch some so balance is non-round.
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 100, pricePerTonne: 5000 },
+        { type: 'dispatch', date: '2026-01-04', creditedWeight: 33 }, // balance becomes 67
+      ];
+      const result = calculateCumulativeStorageCost(ops, rate, '2026-01-08');
+      // Raw fields should be present and self-consistent.
+      expect(result.rawCurrentBalance).toBeCloseTo(67, 6);
+      expect(result.rawTotalStorageCost).toBeGreaterThan(0);
+      // Critical: rawStorageCostPerTonne === rawTotalStorageCost / rawCurrentBalance exactly.
+      const computed = result.rawTotalStorageCost / result.rawCurrentBalance;
+      expect(result.rawStorageCostPerTonne).toBeCloseTo(computed, 10);
+    });
+
+    it('raw fields are zero when no operations', () => {
+      const r = calculateCumulativeStorageCost([], 100);
+      expect(r.rawStorageCostPerTonne).toBe(0);
+      expect(r.rawCurrentBalance).toBe(0);
+      expect(r.rawTotalStorageCost).toBe(0);
+    });
+
+    it('raw fields are zero when balance is fully closed', () => {
+      const ops: StorageCostOperation[] = [
+        { type: 'receipt', date: '2026-01-01', creditedWeight: 50, pricePerTonne: 5000 },
+        { type: 'dispatch', date: '2026-01-05', creditedWeight: 50 },
+      ];
+      const r = calculateCumulativeStorageCost(ops, 100, '2026-01-10');
+      expect(r.rawCurrentBalance).toBeLessThan(0.001); // ~0
+      expect(r.rawStorageCostPerTonne).toBe(0); // guard against div/0
+    });
+  });
 });

@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { getEngine } from '../../domain/engines';
 import { container } from '../../services/Container';
 import { eventBus, AppEvents } from '../../services/EventBus';
 import { useSettingsStore } from './useSettingsStore';
+import { useElevatorStore } from './useElevatorStore';
+import { useCultureStore } from './useCultureStore';
 import {
   ProcessingOrder,
   TonnePercentMethod,
@@ -12,7 +14,7 @@ import {
   ServicePreset,
   SERVICE_PRESET_MAP,
 } from '../../domain/interfaces/types';
-import type { CalculationInput, CalculationResult, ElevatorProfile, ServiceSelection } from '../../domain/interfaces/types';
+import type { CalculationInput, CalculationResult, CalculationRecord, ElevatorProfile, ServiceSelection } from '../../domain/interfaces/types';
 
 export const useCalculatorStore = defineStore('calculator', () => {
   const settingsStore = useSettingsStore();
@@ -36,6 +38,15 @@ export const useCalculatorStore = defineStore('calculator', () => {
   const logisticsRate = ref<number>(0);
   const grainPriceType = ref<GrainPriceType>(settingsStore.defaultGrainPriceType as GrainPriceType);
   const grainPrice = ref<number>(0);
+  // Per-calculation grain-in-waste %. Initialized from settings default but can
+  // be overridden when restoring a record (so historical calc uses historical
+  // value, not current global setting). Bug #87-B.
+  const grainInWastePercent = ref<number>(settingsStore.grainInWastePercent);
+
+  // Banner state: which record (if any) is currently loaded from history.
+  // Cleared on reset() or any user-driven input change. Bug #87-D.
+  const loadedFromRecordId = ref<string | null>(null);
+  const loadedFromRecordAt = ref<string | null>(null); // ISO timestamp of loaded record
 
   // Selected elevator
   const selectedElevatorId = ref<string | null>(null);
@@ -220,7 +231,7 @@ export const useCalculatorStore = defineStore('calculator', () => {
       logisticsRate: logisticsRate.value,
       grainPriceType: grainPriceType.value,
       grainPrice: grainPrice.value,
-      grainInWastePercent: settingsStore.grainInWastePercent,
+      grainInWastePercent: grainInWastePercent.value,
     };
   }
 
@@ -250,9 +261,17 @@ export const useCalculatorStore = defineStore('calculator', () => {
       await container.historyRepository.save({
         elevatorId: selectedElevatorId.value,
         elevatorName: selectedElevatorName.value || '-',
+        cultureName: selectedCultureName.value || undefined,
         input,
         result: result.value,
         note,
+        // Persist UI state so loadRecord can fully restore presentation
+        // (which services were toggled, which preset was active). Bug #87-A.
+        uiState: {
+          serviceSelection: { ...serviceSelection.value },
+          activePreset: activePreset.value,
+          customPresets: { ...customPresets.value },
+        },
       });
       eventBus.emit(AppEvents.CALCULATION_SAVED, { input, result: result.value });
       return true;
@@ -261,6 +280,200 @@ export const useCalculatorStore = defineStore('calculator', () => {
       return false;
     }
   }
+
+  /** Internal flag to suppress banner-clearing watcher during programmatic restore. */
+  let _internalRestore = false;
+
+  /**
+   * Restore full calculator state from a saved history record.
+   *
+   * Wraps the entire assignment block in `_skipAutoSave = true` to avoid
+   * silently overwriting current elevator rates with archived ones via
+   * the rate-watcher (Bug #87-C — was CRITICAL data-loss before fix).
+   *
+   * Restores: all 19 input fields, selectedCultureName, grainInWastePercent,
+   * serviceSelection, activePreset, customPresets (Bugs #87-A, #87-B).
+   * Forces autoUpdateElevatorRates=false (Bug #87-F: stale/archived elevator safety).
+   * Sets loadedFromRecordId so UI can show "historical view" banner (Bug #87-D).
+   *
+   * Banner clears automatically when user modifies any input (watch below).
+   */
+  function restoreFromRecord(record: CalculationRecord): void {
+    // Cancel any pending auto-save timer from a recent rate edit. Without
+    // this, a setTimeout scheduled BEFORE restoreFromRecord (e.g. user typed
+    // a rate <1s ago) would fire AFTER restore completes, reading the now-
+    // archived rate values from refs and writing them to the elevator
+    // profile — a regression of Bug #87-C through a 1-second timing window.
+    if (_autoSaveTimer) {
+      clearTimeout(_autoSaveTimer);
+      _autoSaveTimer = null;
+    }
+    _skipAutoSave = true;
+    _internalRestore = true;
+
+    const inWeightUnit = settingsStore.weightUnit === 'kg'
+      ? record.input.inputWeight * 1000
+      : record.input.inputWeight;
+
+    inputHumidity.value = record.input.inputHumidity;
+    baseHumidity.value = record.input.baseHumidity;
+    inputMixin.value = record.input.inputMixin;
+    baseMixin.value = record.input.baseMixin;
+    inputWeight.value = inWeightUnit;
+    storageTime.value = record.input.storageTime;
+    processingOrder.value = record.input.processingOrder;
+    tonnePercentMethod.value = record.input.tonnePercentMethod;
+    storageBasis.value = record.input.storageBasis;
+    loadingRate.value = record.input.rates.loadingRate;
+    dryingRate.value = record.input.rates.dryingRate;
+    cleaningRate.value = record.input.rates.cleaningRate;
+    storageRate.value = record.input.rates.storageRate;
+    unloadingRate.value = record.input.rates.unloadingRate;
+    additionalCosts.value = record.input.additionalCosts;
+    logisticsRate.value = record.input.logisticsRate ?? 0;
+    grainPriceType.value = record.input.grainPriceType;
+    grainPrice.value = record.input.grainPrice;
+    grainInWastePercent.value = record.input.grainInWastePercent ?? settingsStore.grainInWastePercent;
+    selectedCultureName.value = record.cultureName ?? '';
+    if (record.uiState) {
+      serviceSelection.value = { ...record.uiState.serviceSelection };
+      activePreset.value = record.uiState.activePreset;
+      customPresets.value = { ...record.uiState.customPresets };
+    } else {
+      serviceSelection.value = { loading: true, drying: true, cleaning: true, storage: true, unloading: true, logistics: true, additionalCosts: true };
+      activePreset.value = ServicePreset.FullCycle;
+      customPresets.value = {};
+    }
+    selectedElevatorId.value = record.elevatorId;
+    selectedElevatorName.value = record.elevatorName;
+
+    // Bug #87-F: restore autoUpdateElevatorRates from CURRENT elevator profile
+    // if it still exists (so user keeps their per-elevator preference).
+    // Force false ONLY when elevator was deleted/archived — protects against
+    // auto-save attempting to update a non-existent profile.
+    const elevatorStore = useElevatorStore();
+    const currentElevator = record.elevatorId
+      ? elevatorStore.elevators.find(e => e.id === record.elevatorId && !e.archived)
+      : null;
+    autoUpdateElevatorRates.value = currentElevator ? (currentElevator.autoUpdateRates ?? false) : false;
+
+    loadedFromRecordId.value = record.id;
+    loadedFromRecordAt.value = record.createdAt;
+
+    calculate();
+
+    // Release flags on next tick — by that time the rate-watcher microtask
+    // has fired for the programmatic assignments and read _skipAutoSave === true.
+    // Releasing sync would race the watcher → archived rates would silently
+    // overwrite current elevator profile (Bug #87-C original symptom).
+    nextTick(() => {
+      _skipAutoSave = false;
+      _internalRestore = false;
+    });
+  }
+
+  /** Manually clear "loaded from history" banner without switching baseline.
+   *  Used by × button on the banner — for "I just want to view, don't switch". */
+  function clearLoadedFromRecord(): void {
+    if (loadedFromRecordId.value !== null) {
+      loadedFromRecordId.value = null;
+      loadedFromRecordAt.value = null;
+    }
+  }
+
+  /**
+   * Bug #87-E: when user touches ANY field while viewing a historical record,
+   * switch all tariffs/base/price to the CURRENT elevator+culture state and
+   * recalculate. The user's just-typed input is preserved (loadFromElevator +
+   * selectCulture only override tariffs/base/price, not input fields).
+   *
+   * If the source elevator was deleted/archived — there's no "actual" to
+   * switch to, so we just clear the banner and leave archived rates in place.
+   */
+  function switchToActualBaseline(): void {
+    if (loadedFromRecordId.value === null) return;
+    const elevatorStore = useElevatorStore();
+    const cultureStore = useCultureStore();
+    const elev = selectedElevatorId.value
+      ? elevatorStore.elevators.find(e => e.id === selectedElevatorId.value && !e.archived)
+      : null;
+
+    if (!elev) {
+      // No actual baseline available — keep archived data, just remove banner
+      clearLoadedFromRecord();
+      return;
+    }
+
+    _internalRestore = true; // suppress this watch from re-firing recursively
+    _skipAutoSave = true;    // prevent rate-watcher from writing back during swap
+
+    // loadFromElevator overrides: rates(5), logisticsRate, additionalCosts,
+    // baseHumidity, baseMixin, processingOrder, tonnePercentMethod, storageBasis,
+    // autoUpdateElevatorRates, selectedElevatorId, selectedElevatorName.
+    // Does NOT touch input fields (humidity/mixin/weight/storageTime/grainPrice/etc).
+    loadFromElevator(elev);
+
+    // If a culture was selected, refresh price + per-culture base overrides
+    if (selectedCultureName.value) {
+      const culture = cultureStore.cultures.find(c => c.name === selectedCultureName.value);
+      if (culture) {
+        const baseOverride = elev.cultureBaseIndicators?.[culture.id];
+        const baseH = baseOverride?.baseHumidity ?? elev.baseHumidity;
+        const baseM = baseOverride?.baseMixin ?? elev.baseMixin;
+        const actualPrice = elev.culturePrices?.[culture.id] ?? cultureStore.getCurrentPrice(culture);
+        selectCulture(selectedCultureName.value, actualPrice, baseH, baseM);
+      }
+    }
+
+    loadedFromRecordId.value = null;
+    loadedFromRecordAt.value = null;
+
+    nextTick(() => {
+      _skipAutoSave = false;
+      _internalRestore = false;
+    });
+    calculate();
+  }
+
+  // Watch user-driven changes to ANY input/UI field while in historical view.
+  // First touch swaps tariffs/base/price to actual current elevator state (Bug #87-E).
+  // Suppressed during restoreFromRecord/switchToActualBaseline by _internalRestore.
+  watch(
+    () => [
+      inputHumidity.value, baseHumidity.value, inputMixin.value, baseMixin.value,
+      inputWeight.value, storageTime.value,
+      processingOrder.value, tonnePercentMethod.value, storageBasis.value,
+      loadingRate.value, dryingRate.value, cleaningRate.value, storageRate.value, unloadingRate.value,
+      additionalCosts.value, logisticsRate.value,
+      grainPriceType.value, grainPrice.value,
+      selectedCultureName.value, selectedElevatorId.value,
+      grainInWastePercent.value, activePreset.value,
+    ],
+    () => {
+      if (_internalRestore) return;
+      if (loadedFromRecordId.value !== null) switchToActualBaseline();
+    },
+  );
+  watch(
+    () => serviceSelection.value,
+    () => {
+      if (_internalRestore) return;
+      if (loadedFromRecordId.value !== null) switchToActualBaseline();
+    },
+    { deep: true },
+  );
+
+  // Bug #87-B sync: when user changes grainInWastePercent in Settings,
+  // propagate it to the active calculator state — but ONLY when not viewing
+  // a historical record (the record's own grainInWastePercent must stay).
+  watch(
+    () => settingsStore.grainInWastePercent,
+    (next) => {
+      if (loadedFromRecordId.value === null && !_internalRestore) {
+        grainInWastePercent.value = next;
+      }
+    },
+  );
 
   let _skipAutoSave = false;
 
@@ -470,6 +683,9 @@ export const useCalculatorStore = defineStore('calculator', () => {
     serviceSelection.value = { loading: true, drying: true, cleaning: true, storage: true, unloading: true, logistics: true, additionalCosts: true };
     activePreset.value = ServicePreset.FullCycle;
     customPresets.value = {};
+    grainInWastePercent.value = settingsStore.grainInWastePercent;
+    loadedFromRecordId.value = null;
+    loadedFromRecordAt.value = null;
     result.value = null;
     error.value = null;
     container.storage.remove(STORAGE_KEY);
@@ -489,12 +705,18 @@ export const useCalculatorStore = defineStore('calculator', () => {
     grossRevenue, priceCredited, pricePhysical,
     netRevenue, serviceCostPercent,
     storageBreakevenPrice, storagePriceIncrease,
+    // Bug #87-B: per-calculation grain-in-waste %
+    grainInWastePercent,
+    // Bug #87-D: historical-view banner state
+    loadedFromRecordId, loadedFromRecordAt,
     // Computed
     canCalculate,
     // Result
     result, error,
     // Actions
-    buildInput, calculate, saveToHistory, loadFromElevator, selectCulture, applyCultureRates, reset,
+    buildInput, calculate, saveToHistory, restoreFromRecord, clearLoadedFromRecord,
+    switchToActualBaseline,
+    loadFromElevator, selectCulture, applyCultureRates, reset,
     applyServicePreset, toggleService, loadPersistedState,
   };
 });

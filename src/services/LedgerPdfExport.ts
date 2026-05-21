@@ -297,6 +297,291 @@ export class LedgerPdfExport {
     await this.sharePdf(pdfBlob, `Form36-${balance.elevatorName}-${balance.cultureName}.pdf`);
   }
 
+  /**
+   * Task #31 — generate «Аналіз партії» (Pool Analysis) PDF.
+   *
+   * Sections:
+   *   1. Header: pool meta + locked method badge.
+   *   2. Підсумок партії — totals (receipts, dispatches, current balance, realized margin).
+   *   3. Структура поточного залишку — purchase / services / storage / total cost / market price / unrealized margin.
+   *   4. Історія продажів — table of dispatch ops with sale price, cost basis, realized margin.
+   *
+   * Caller supplies `costAnalysis` (the same data the balance card shows) so the PDF
+   * uses identical numbers — no risk of display vs PDF divergence.
+   */
+  async generateAnalysisReport(
+    balance: GrainBalance,
+    operations: GrainOperation[],
+    costAnalysis: {
+      avgPurchasePrice: number;
+      avgServiceCost: number | null;
+      ongoingStoragePerTonne: number | null;
+      fullCostPerTonne: number | null;
+      sellPrice: number;
+      profitPerTonne: number | null;
+      method: 'fifo' | 'weighted_average';
+    },
+    locale: string = 'uk',
+    currencySymbol: string = '',
+  ): Promise<void> {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    await this.initFont(doc);
+
+    const L = this.getLabels(locale);
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'kk' ? 'kk-KZ' : 'en-US';
+    const cur = currencySymbol ? ` ${currencySymbol}` : '';
+    const fmt = (n: number, d = 3) => n.toFixed(d);
+    const money = (n: number) => n.toFixed(2);
+    const W = 210; // A4 portrait width in mm
+    const M = 15; // page margin
+
+    const sorted = [...operations].sort(
+      (a, b) => a.date.localeCompare(b.date)
+        || a.createdAt.localeCompare(b.createdAt)
+        || a.id.localeCompare(b.id),
+    );
+
+    // ─── Header ─────────────────────────────────────────────
+    doc.setFontSize(16);
+    doc.setTextColor(46, 125, 50);
+    doc.text(`GrainCheck — ${L.analysisTitle}`, M, 18);
+
+    doc.setFontSize(9);
+    doc.setTextColor(33, 33, 33);
+    const firstDate = sorted.length > 0 ? this.formatDate(sorted[0].date, localeTag) : '—';
+    const lastDate = sorted.length > 0 ? this.formatDate(sorted[sorted.length - 1].date, localeTag) : '—';
+
+    doc.text(`${L.elevator}: ${balance.elevatorName}`, M, 26);
+    doc.text(`${L.culture}: ${balance.cultureName}`, M, 31);
+    doc.text(`${L.period}: ${firstDate} — ${lastDate}`, M, 36);
+
+    // Method badge — right-aligned to page margin; width computed at runtime
+    // so UK «Метод обліку» (long) and EN «Method» (short) both align correctly.
+    const methodLabel = L[`method_${costAnalysis.method}`] || costAnalysis.method;
+    const methodColor: [number, number, number] = costAnalysis.method === 'fifo'
+      ? [21, 101, 192]   // FIFO — blue
+      : [106, 27, 154];  // weighted — purple
+    doc.setFontSize(9);
+    const methodValueWidth = doc.getTextWidth(methodLabel);
+    doc.setTextColor(...methodColor);
+    doc.text(methodLabel, W - M, 26, { align: 'right' });
+    doc.setTextColor(33, 33, 33);
+    doc.text(`${L.method}: `, W - M - methodValueWidth - 1, 26, { align: 'right' });
+
+    // ─── Section 1: Підсумок партії ─────────────────────────
+    let y = 46;
+    doc.setFontSize(12);
+    doc.setTextColor(46, 125, 50);
+    doc.text(L.summaryTitle, M, y);
+    y += 2;
+    doc.setDrawColor(46, 125, 50);
+    doc.setLineWidth(0.3);
+    doc.line(M, y, W - M, y);
+    y += 6;
+
+    // Split receipts and dispatches into "with-price" vs "without-price" buckets
+    // so labels don't lie about "totals" when data is incomplete (Task #J1, #J2).
+    const receipts = sorted.filter(o => o.type === 'receipt');
+    const dispatchesAll = sorted.filter(o => o.type === 'dispatch');
+    const sales = dispatchesAll.filter(o => o.salePriceProvided);
+    const neutralRemovals = dispatchesAll.filter(o => !o.salePriceProvided);
+
+    const totalReceiptCredited = receipts.reduce((s, o) => s + o.creditedWeight, 0);
+    const allReceiptsHavePrice = receipts.length > 0 && receipts.every(o => o.totalValue != null && o.totalValue > 0);
+    const totalReceiptValue = allReceiptsHavePrice ? receipts.reduce((s, o) => s + (o.totalValue ?? 0), 0) : null;
+
+    const totalSoldCredited = sales.reduce((s, o) => s + o.creditedWeight, 0);
+    const totalSoldRevenue = sales.reduce((s, o) => s + (o.totalValue ?? 0), 0);
+    const totalNeutralCredited = neutralRemovals.reduce((s, o) => s + o.creditedWeight, 0);
+    const totalRealizedMargin = sales.reduce((s, o) => s + (o.realizedMargin ?? 0), 0);
+
+    // Labels are honest: "received N t" alone, then "paid X ₴" only if data complete.
+    const summaryRows: [string, string][] = [
+      [L.totalReceived, `${fmt(totalReceiptCredited)} ${L.tonnes}`],
+    ];
+    if (totalReceiptValue !== null) {
+      summaryRows.push([L.totalReceiptValue, `${money(totalReceiptValue)}${cur}`]);
+    }
+    if (totalSoldCredited > 0) {
+      summaryRows.push([L.totalSold, `${fmt(totalSoldCredited)} ${L.tonnes}`]);
+      summaryRows.push([L.totalRevenue, `${money(totalSoldRevenue)}${cur}`]);
+    }
+    if (totalNeutralCredited > 0) {
+      summaryRows.push([L.totalNeutralRemoval, `${fmt(totalNeutralCredited)} ${L.tonnes}`]);
+    }
+    summaryRows.push([L.currentBalance, `${fmt(balance.balance)} ${L.tonnes}`]);
+    if (sales.length > 0) {
+      summaryRows.push([L.totalRealizedMargin, `${money(totalRealizedMargin)}${cur}`]);
+    }
+
+    doc.setFontSize(10);
+    doc.setTextColor(33, 33, 33);
+    for (const [k, v] of summaryRows) {
+      doc.text(k, M, y);
+      doc.text(v, W - M, y, { align: 'right' });
+      y += 6;
+    }
+
+    // ─── Section 2: Структура поточного залишку ──────────────
+    if (balance.balance > 0 && costAnalysis.fullCostPerTonne !== null) {
+      y += 6;
+      doc.setFontSize(12);
+      doc.setTextColor(46, 125, 50);
+      doc.text(L.structureTitle, M, y);
+      y += 2;
+      doc.line(M, y, W - M, y);
+      y += 4;
+
+      // Header row — Component + Per tonne + Total-for-balance.
+      // For the "Total" column we use the SAME number that appears in cost analysis
+      // (i.e., per-tonne × balance, rounded once), so the bolded full-cost row equals
+      // the sum of the visible component rows — no kopeck drift on screen (Task #J3).
+      doc.setFontSize(8);
+      doc.setTextColor(120, 120, 120);
+      doc.text(L.component, M, y + 4);
+      doc.text(`${L.perTonne}${cur ? ` (${cur.trim()}/${L.tonnes})` : ''}`, 110, y + 4, { align: 'right' });
+      doc.text(`${L.totalForBalance}${cur ? ` (${cur.trim()})` : ''}`, W - M, y + 4, { align: 'right' });
+
+      // For the full-cost row, sum the displayed components so the table is internally consistent
+      // (avoids the situation where Закупка+Послуги+Зберігання rows visually don't add up to Повна).
+      const visiblePurchase = costAnalysis.avgPurchasePrice;
+      const visibleServices = costAnalysis.avgServiceCost ?? 0;
+      const visibleStorage = costAnalysis.ongoingStoragePerTonne ?? 0;
+      const visibleFullCost = Math.round((visiblePurchase + visibleServices + visibleStorage) * 100) / 100;
+
+      const structRows: { label: string; perTonne: number | null; bold?: boolean; color?: [number, number, number] }[] = [
+        { label: L.purchaseRow, perTonne: costAnalysis.avgPurchasePrice },
+        { label: L.servicesRow, perTonne: costAnalysis.avgServiceCost },
+        { label: L.storageRow, perTonne: costAnalysis.ongoingStoragePerTonne },
+        { label: L.fullCostRow, perTonne: visibleFullCost, bold: true },
+      ];
+      if (costAnalysis.sellPrice > 0) {
+        structRows.push({ label: L.marketPriceRow, perTonne: costAnalysis.sellPrice });
+        // Unrealized profit/loss derived from the SAME visible full-cost we just summed
+        // (not costAnalysis.profitPerTonne — keeps the table internally consistent).
+        const visibleUnrealized = Math.round((costAnalysis.sellPrice - visibleFullCost) * 100) / 100;
+        structRows.push({
+          label: visibleUnrealized >= 0 ? L.unrealizedProfit : L.unrealizedLoss,
+          perTonne: visibleUnrealized,
+          bold: true,
+          color: visibleUnrealized >= 0 ? [27, 94, 32] : [183, 28, 28],
+        });
+      }
+
+      y += 8;
+      doc.setDrawColor(200, 200, 200);
+      doc.line(M, y - 2, W - M, y - 2);
+
+      doc.setFontSize(10);
+      for (const row of structRows) {
+        doc.setTextColor(row.color?.[0] ?? 33, row.color?.[1] ?? 33, row.color?.[2] ?? 33);
+        doc.setFont('DejaVuSans', row.bold ? 'bold' : 'normal');
+        doc.text(row.label, M, y + 4);
+        if (row.perTonne !== null) {
+          doc.text(money(row.perTonne), 110, y + 4, { align: 'right' });
+          // Total = per-tonne × balance, rounded to nearest currency unit (avoids fractional kopecks).
+          const total = Math.round(row.perTonne * balance.balance);
+          doc.text(total.toString(), W - M, y + 4, { align: 'right' });
+        } else {
+          doc.text('—', 110, y + 4, { align: 'right' });
+          doc.text('—', W - M, y + 4, { align: 'right' });
+        }
+        y += 6;
+        if (row.bold) {
+          doc.setDrawColor(200, 200, 200);
+          doc.line(M, y - 2, W - M, y - 2);
+        }
+      }
+      doc.setFont('DejaVuSans', 'normal');
+    }
+
+    // ─── Section 3: Історія продажів ─────────────────────────
+    const dispatches = dispatchesAll;
+    if (dispatches.length > 0) {
+      y += 6;
+      // Note: autoTable auto-handles page-break when startY would overflow.
+      // No manual addPage() here — that would risk an empty page (Task #J5).
+
+      doc.setFontSize(12);
+      doc.setTextColor(46, 125, 50);
+      doc.text(L.historyTitle, M, y);
+      y += 2;
+      doc.setDrawColor(46, 125, 50);
+      doc.line(M, y, W - M, y);
+      y += 4;
+
+      const historyBody = dispatches.map(d => {
+        // J4: if no sale → both sale price and margin are «—», not 0.00.
+        const hasSale = d.salePriceProvided && d.pricePerTonne != null && d.pricePerTonne > 0;
+        return [
+          this.formatDate(d.date, localeTag),
+          fmt(d.creditedWeight),
+          hasSale ? money(d.pricePerTonne!) : '—',
+          d.writeOffCostBasisTotal != null && d.creditedWeight > 0
+            ? money(d.writeOffCostBasisTotal / d.creditedWeight)
+            : '—',
+          hasSale && d.realizedMargin != null ? money(d.realizedMargin) : '—',
+          d.valuationMethodUsed ? (L[`method_${d.valuationMethodUsed}`] || d.valuationMethodUsed) : '—',
+        ];
+      });
+
+      // Summary row — totals are over the SOLD dispatches only (those that contribute margin).
+      // Total weight is over ALL dispatches (sold + neutral) for honest physical accounting.
+      const totalW = dispatches.reduce((s, d) => s + d.creditedWeight, 0);
+      const totalMargin = sales.reduce((s, d) => s + (d.realizedMargin ?? 0), 0);
+      historyBody.push([
+        L.total,
+        fmt(totalW),
+        '',
+        '',
+        sales.length > 0 ? money(totalMargin) : '—',
+        '',
+      ]);
+
+      autoTable(doc, {
+        startY: y,
+        head: [[L.date, `${L.weight} (${L.tonnes})`, `${L.salePriceCol}${cur}`, `${L.costBasisCol}${cur}`, `${L.marginCol}${cur}`, L.method]],
+        body: historyBody,
+        theme: 'grid',
+        styles: { font: 'DejaVuSans', fontSize: 8, cellPadding: 1.5, lineColor: [200, 200, 200], lineWidth: 0.1 },
+        headStyles: { font: 'DejaVuSans', fillColor: [232, 245, 233], textColor: [46, 125, 50], fontSize: 8, halign: 'center', valign: 'middle' },
+        columnStyles: {
+          0: { cellWidth: 22 }, 1: { cellWidth: 22, halign: 'right' },
+          2: { cellWidth: 28, halign: 'right' }, 3: { cellWidth: 32, halign: 'right' },
+          4: { cellWidth: 32, halign: 'right' }, 5: { cellWidth: 'auto', halign: 'center' },
+        },
+        didParseCell: (data) => {
+          if (data.row.index === historyBody.length - 1 && data.section === 'body') {
+            data.cell.styles.fillColor = [240, 247, 240];
+            data.cell.styles.textColor = [46, 125, 50];
+          }
+          // color realized margin column
+          if (data.section === 'body' && data.column.index === 4 && data.row.index < historyBody.length - 1) {
+            const m = dispatches[data.row.index]?.realizedMargin;
+            if (m != null) {
+              data.cell.styles.textColor = m >= 0 ? [27, 94, 32] : [183, 28, 28];
+            }
+          }
+        },
+      });
+    }
+
+    // ─── Footer ──────────────────────────────────────────────
+    const pageCount = doc.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFontSize(7);
+      doc.setTextColor(180, 180, 180);
+      const pageHeight = doc.internal.pageSize.getHeight();
+      doc.text(`GrainCheck — graincheck.app · ${L.analysisTitle}`, W / 2, pageHeight - 6, { align: 'center' });
+      doc.text(`${i} / ${pageCount}`, W - M, pageHeight - 6, { align: 'right' });
+    }
+
+    const fileName = `Analysis-${balance.elevatorName}-${balance.cultureName}-${new Date().toISOString().slice(0, 10)}.pdf`;
+    const pdfBlob = doc.output('blob');
+    await this.sharePdf(pdfBlob, fileName);
+  }
+
   private async sharePdf(blob: Blob, fileName: string): Promise<void> {
     try {
       const { Capacitor, registerPlugin } = await import('@capacitor/core');
@@ -575,6 +860,37 @@ export class LedgerPdfExport {
         op_receipt: 'Надходження',
         op_dispatch: 'Відвантаження',
         op_adjustment: 'Коригування',
+        // Task #31 — Analysis report labels
+        analysisTitle: 'Аналіз партії',
+        method: 'Метод обліку',
+        method_fifo: 'FIFO',
+        method_weighted_average: 'Середньозважена',
+        summaryTitle: 'Підсумок партії',
+        totalReceived: 'Усього прийнято',
+        totalDispatched: 'Усього відвантажено',
+        currentBalance: 'Поточний залишок',
+        totalRealizedMargin: 'Реалізована маржа (всього)',
+        structureTitle: 'Структура поточного залишку',
+        component: 'Компонент',
+        perTonne: 'За тонну',
+        purchaseRow: 'Закупка',
+        servicesRow: 'Послуги',
+        storageRow: 'Зберігання',
+        fullCostRow: 'Повна собівартість',
+        marketPriceRow: 'Ринкова ціна',
+        unrealizedProfit: 'Нереалізований прибуток',
+        unrealizedLoss: 'Нереалізований збиток',
+        historyTitle: 'Історія продажів',
+        weight: 'Вага',
+        salePriceCol: 'Ціна продажу',
+        costBasisCol: 'Собівартість/т',
+        marginCol: 'Маржа',
+        // Task #J1+J2 — clearer split labels for incomplete data
+        totalReceiptValue: 'Сплачено за прийняте',
+        totalSold: 'Продано всього',
+        totalRevenue: 'Виручка з продажів',
+        totalNeutralRemoval: 'Списано без продажу',
+        totalForBalance: 'Усього за залишок',
       },
       kk: {
         formTitle: 'Астық сандық-сапалық есеп кітабы',
@@ -601,6 +917,93 @@ export class LedgerPdfExport {
         op_receipt: 'Кіріс',
         op_dispatch: 'Жөнелту',
         op_adjustment: 'Түзету',
+        // Task #31 — Analysis report labels
+        analysisTitle: 'Партия талдауы',
+        method: 'Әдіс',
+        method_fifo: 'FIFO',
+        method_weighted_average: 'Орташа өлшенген',
+        summaryTitle: 'Партия қорытындысы',
+        totalReceived: 'Барлығы қабылданды',
+        totalDispatched: 'Барлығы жөнелтілді',
+        currentBalance: 'Ағымдағы қалдық',
+        totalRealizedMargin: 'Іске асырылған маржа (барлығы)',
+        structureTitle: 'Ағымдағы қалдық құрылымы',
+        component: 'Компонент',
+        perTonne: 'Тоннаға',
+        purchaseRow: 'Сатып алу',
+        servicesRow: 'Қызметтер',
+        storageRow: 'Сақтау',
+        fullCostRow: 'Толық өзіндік құн',
+        marketPriceRow: 'Нарықтық баға',
+        unrealizedProfit: 'Іске асырылмаған пайда',
+        unrealizedLoss: 'Іске асырылмаған залал',
+        historyTitle: 'Сату тарихы',
+        weight: 'Салмақ',
+        salePriceCol: 'Сату бағасы',
+        costBasisCol: 'Өзіндік құн/т',
+        marginCol: 'Маржа',
+        // Task #J1+J2 — clearer split labels
+        totalReceiptValue: 'Барлығы төленді',
+        totalSold: 'Барлығы сатылды',
+        totalRevenue: 'Сатудан түскен табыс',
+        totalNeutralRemoval: 'Сатусыз есептен шығарылды',
+        totalForBalance: 'Қалдыққа барлығы',
+      },
+      en: {
+        formTitle: 'Grain quantitative-qualitative ledger',
+        formLabel: 'Adapted from Form № 36',
+        elevator: 'Elevator',
+        culture: 'Crop',
+        period: 'Period',
+        operations: 'Operations',
+        avgPrice: 'Average price',
+        totalValue: 'Balance value',
+        tonnes: 't',
+        date: 'Date',
+        opType: 'Type',
+        receipt: 'Received',
+        expense: 'Dispatched',
+        balance: 'Balance',
+        humShort: 'Hum.%',
+        mixShort: 'Mix.%',
+        physShort: 'Phys. t',
+        credShort: 'Cred. t',
+        price: 'Price',
+        note: 'Note',
+        total: 'TOTAL',
+        op_receipt: 'Receipt',
+        op_dispatch: 'Dispatch',
+        op_adjustment: 'Adjustment',
+        // Task #31 — Analysis report labels (Task #J6 — EN parity)
+        analysisTitle: 'Pool analysis',
+        method: 'Method',
+        method_fifo: 'FIFO',
+        method_weighted_average: 'Weighted',
+        summaryTitle: 'Pool summary',
+        totalReceived: 'Total received',
+        totalDispatched: 'Total dispatched',
+        currentBalance: 'Current balance',
+        totalRealizedMargin: 'Realized margin (total)',
+        structureTitle: 'Current balance structure',
+        component: 'Component',
+        perTonne: 'Per tonne',
+        purchaseRow: 'Purchase',
+        servicesRow: 'Services',
+        storageRow: 'Storage',
+        fullCostRow: 'Full cost',
+        marketPriceRow: 'Market price',
+        unrealizedProfit: 'Unrealized profit',
+        unrealizedLoss: 'Unrealized loss',
+        historyTitle: 'Sales history',
+        weight: 'Weight',
+        salePriceCol: 'Sale price',
+        costBasisCol: 'Cost basis/t',
+        marginCol: 'Margin',
+        totalReceiptValue: 'Total paid',
+        totalSold: 'Total sold',
+        totalRevenue: 'Revenue from sales',
+        totalNeutralRemoval: 'Written off without sale',
+        totalForBalance: 'Total for balance',
       },
     };
     return all[locale] ?? all['uk'];

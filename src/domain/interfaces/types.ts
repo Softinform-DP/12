@@ -230,10 +230,19 @@ export interface CalculationRecord {
   id: string;
   elevatorId: string | null;
   elevatorName: string;
+  /** Culture selected at the time of calculation (was missing in legacy records — optional). */
+  cultureName?: string;
   input: CalculationInput;
   result: CalculationResult;
   note: string;
   createdAt: string;
+  /** UI state at the time of calculation — service selection + active preset + custom presets.
+   *  Optional for backward compatibility with legacy records (loaded with FullCycle defaults). */
+  uiState?: {
+    serviceSelection: ServiceSelection;
+    activePreset: ServicePreset | null;
+    customPresets: Partial<Record<ServicePreset, ServiceSelection>>;
+  };
 }
 
 /** Grain ledger operation type */
@@ -251,20 +260,84 @@ export interface GrainOperation {
   physicalWeight: number;
   /** Credited weight in tonnes (after drying/cleaning for receipts) */
   creditedWeight: number;
-  /** Humidity at delivery */
+  /** Humidity at delivery (actual, from quality passport) */
   humidity?: number;
-  /** Mixin at delivery */
+  /** Mixin at delivery (actual, from quality passport) */
   mixin?: number;
+  /** Base humidity used at the time of receipt (Bug #88-C: needed for retrospective audit when elevator base changes). */
+  baseHumidity?: number;
+  /** Base mixin used at the time of receipt (Bug #88-C). */
+  baseMixin?: number;
   /** Grain price per tonne */
   pricePerTonne?: number;
   /** Price type */
   priceType?: GrainPriceType;
-  /** Total value (price × credited weight) */
+  /** Total value of the batch in currency.
+   *  For PhysicalWeight priceType: priceTonne × physicalWeight.
+   *  For CreditedWeight priceType:  priceTonne × creditedWeight.
+   *  Bug #88-A fix: previously always used creditedWeight, undercounting ~6 000 ₴/batch. */
   totalValue?: number;
-  /** Total service cost per tonne of credited weight (loading + drying + cleaning + storage + unloading) */
+  /** Service cost per tonne of credited weight, EXCLUDING storage.
+   *  Storage is computed dynamically by LedgerView from op.date to today.
+   *  Bug #88-E fix: previously included storage, causing double-count. */
   serviceCostPerTonne?: number;
+  /** Per-receipt cost breakdown for retrospective audit. Bug #88-D. */
+  breakdown?: {
+    humidityLossPercent: number;
+    mixinLossPercent: number;
+    dryingTP: number;
+    cleaningTP: number;
+    costs: {
+      loading: number;
+      drying: number;
+      cleaning: number;
+      storage: number;     // The storage cost AT THE TIME of receipt (planned), retained for audit only — NOT used for ongoing P&L which is computed dynamically.
+      unloading: number;
+      logistics: number;
+      additional: number;
+    };
+  };
   /** Link to calculation record (for receipts from calculator) */
   calculationRecordId?: string;
   note?: string;
   createdAt: string;
+
+  // ─── Margin snapshot for DISPATCH operations (Task #23, design round 2026-05-20) ───
+  // All fields below are populated ONLY for type='dispatch' operations.
+  // They freeze the cost basis of the dispatched grain at the moment of write-off,
+  // so realized margin (revenue − cost basis) can be computed and audited later.
+
+  /** Purchase cost per credited tonne for the dispatched weight.
+   *  For FIFO method: price of the lot(s) consumed.
+   *  For weighted_average: pool's avg purchase price at dispatch time. */
+  writeOffPurchasePerTonne?: number;
+
+  /** Storage cost attributed to this dispatch — proportionally by weight
+   *  (storage_pool × dispatch_weight / pool_balance at dispatch time). */
+  writeOffStoragePerTonne?: number;
+
+  /** Elevator services per credited tonne for the dispatched weight.
+   *  For FIFO: services from the consumed lot(s).
+   *  For weighted_average: pool's avg services at dispatch time. */
+  writeOffServicesPerTonne?: number;
+
+  /** Total locked cost basis in currency:
+   *  (writeOffPurchasePerTonne + writeOffStoragePerTonne + writeOffServicesPerTonne) × creditedWeight */
+  writeOffCostBasisTotal?: number;
+
+  /** Realized margin for this dispatch: totalValue − writeOffCostBasisTotal */
+  realizedMargin?: number;
+
+  /** Realized margin per credited tonne of dispatched grain */
+  realizedMarginPerTonne?: number;
+
+  /** Valuation method actually used for this dispatch.
+   *  First dispatch in a pool sets this from settings.valuationMethod.
+   *  Subsequent dispatches READ this from the first dispatch (lock mechanism). */
+  valuationMethodUsed?: 'fifo' | 'weighted_average';
+
+  /** True if user entered a real sale price; false for "neutral removal"
+   *  (e.g. spoilage, transfer) where pricePerTonne is auto-filled = cost basis
+   *  and realizedMargin = 0. UI badges these differently. */
+  salePriceProvided?: boolean;
 }

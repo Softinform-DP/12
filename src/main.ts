@@ -49,15 +49,39 @@ async function bootstrap() {
   // inside the now-shorter scroll container — no JS dance needed.
   try {
     const { Capacitor } = await import('@capacitor/core');
-    if (Capacitor.getPlatform() === 'ios') {
-      const { StatusBar, Style } = await import('@capacitor/status-bar');
-      await StatusBar.setOverlaysWebView({ overlay: false });
-      await StatusBar.setStyle({ style: Style.Light });
-      await StatusBar.setBackgroundColor({ color: '#2E7D32' });
+    const platform = Capacitor.getPlatform();
 
-      const { Keyboard, KeyboardStyle } = await import('@capacitor/keyboard');
+    // Tag html with platform so CSS can conditionally apply rules.
+    // Android: env(safe-area-inset-bottom) on tab-bar + inset-top on
+    // app-layout (iOS handles both natively via contentInset:'automatic'
+    // + WebView safe-area behavior).
+    document.documentElement.classList.add(`platform-${platform}`);
+
+    // Modern content-first design: dark status-bar icons over the
+    // light app background. Capacitor naming: Style.Light means "for
+    // LIGHT backgrounds" (→ dark icons). Opposite of intuition.
+    if (platform === 'ios' || platform === 'android') {
+      const { StatusBar, Style } = await import('@capacitor/status-bar');
+      await StatusBar.setStyle({ style: Style.Light });
+
+      if (platform === 'android') {
+        // Android edge-to-edge: transparent status bar, webview extends
+        // to the top of the screen. CSS env(safe-area-inset-top) on
+        // app-layout reserves space so content doesn't collide with the
+        // system icons.
+        await StatusBar.setOverlaysWebView({ overlay: true });
+        await StatusBar.setBackgroundColor({ color: '#00000000' });
+      }
+    }
+
+    if (platform === 'ios') {
+      const { Keyboard, KeyboardStyle, KeyboardResize } = await import('@capacitor/keyboard');
       await Keyboard.setAccessoryBarVisible({ isVisible: false });
       await Keyboard.setStyle({ style: KeyboardStyle.Default });
+      // Explicit resize mode: native shrinks WebView when keyboard appears.
+      // Combined with env(keyboard-inset-height) on BottomSheet (FB-002),
+      // textarea inside fixed-bottom sheet stays visible above the keyboard.
+      await Keyboard.setResizeMode({ mode: KeyboardResize.Native });
     }
   } catch { /* native plugins not critical */ }
 

@@ -227,6 +227,9 @@ defineExpose({ close, opened });
 .swipe-actions :deep(.swipe-btn-preview) {
   background: #1565C0;
 }
+.swipe-actions :deep(.swipe-btn-analysis) {
+  background: #6a1b9a;
+}
 .swipe-actions-inner {
   display: flex;
   flex-direction: row;
