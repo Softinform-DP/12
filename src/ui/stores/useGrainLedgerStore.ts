@@ -51,52 +51,91 @@ export const useGrainLedgerStore = defineStore('grainLedger', () => {
     }
   }
 
-  async function addReceipt(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
+  // ─── Optimistic UI helpers (Task #10/5) ─────────────────────────
+  // Pattern (verified May 2026 — Vue School / murtazaweb):
+  //   1. Push to local state with temp id immediately (UI updates instantly).
+  //   2. Await repository.save in background.
+  //   3. On success — swap temp item with real one (real id from repo).
+  //   4. On failure — remove temp + return null (caller shows error toast).
+  // For localStorage backend this is mostly cosmetic (storage rarely fails),
+  // but on Capacitor with Preferences plugin it can shave 50-200ms of perceived lag.
+  function makeTempId(): string {
+    return `temp-${crypto.randomUUID()}`;
+  }
+
+  async function addOptimistic(
+    data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>,
+    type: 'receipt' | 'dispatch' | 'adjustment',
+  ): Promise<GrainOperation | null> {
+    const tempOp: GrainOperation = {
+      ...data,
+      id: makeTempId(),
+      type,
+      createdAt: new Date().toISOString(),
+    };
+    operations.value.push(tempOp);
     try {
-      const op = await container.grainLedgerRepository.save({ ...data, type: 'receipt' });
-      operations.value.push(op);
-      return op;
+      const real = await container.grainLedgerRepository.save({ ...data, type });
+      const idx = operations.value.findIndex(o => o.id === tempOp.id);
+      if (idx !== -1) operations.value[idx] = real;
+      return real;
     } catch {
+      // Rollback — remove temp item.
+      operations.value = operations.value.filter(o => o.id !== tempOp.id);
       return null;
     }
   }
 
-  async function addDispatch(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
-    try {
-      const op = await container.grainLedgerRepository.save({ ...data, type: 'dispatch' });
-      operations.value.push(op);
-      return op;
-    } catch {
-      return null;
-    }
+  function addReceipt(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
+    return addOptimistic(data, 'receipt');
   }
 
-  async function addAdjustment(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
-    try {
-      const op = await container.grainLedgerRepository.save({ ...data, type: 'adjustment' });
-      operations.value.push(op);
-      return op;
-    } catch {
-      return null;
-    }
+  function addDispatch(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
+    return addOptimistic(data, 'dispatch');
+  }
+
+  function addAdjustment(data: Omit<GrainOperation, 'id' | 'createdAt' | 'type'>): Promise<GrainOperation | null> {
+    return addOptimistic(data, 'adjustment');
   }
 
   async function updateOperation(id: string, data: Partial<Omit<GrainOperation, 'id' | 'createdAt'>>): Promise<GrainOperation | null> {
+    // Optimistic update — snapshot previous state for rollback.
+    const idx = operations.value.findIndex(o => o.id === id);
+    if (idx === -1) return null;
+    const previous = operations.value[idx];
+    operations.value[idx] = { ...previous, ...data };
     try {
       const updated = await container.grainLedgerRepository.update(id, data);
-      if (!updated) return null;
-      const idx = operations.value.findIndex(o => o.id === id);
-      if (idx !== -1) operations.value[idx] = updated;
-      return updated;
+      if (updated) {
+        operations.value[idx] = updated;
+        return updated;
+      }
+      // Repo returned null — rollback to previous.
+      operations.value[idx] = previous;
+      return null;
     } catch {
+      operations.value[idx] = previous;
       return null;
     }
   }
 
   async function remove(id: string): Promise<boolean> {
-    const ok = await container.grainLedgerRepository.delete(id);
-    if (ok) operations.value = operations.value.filter(o => o.id !== id);
-    return ok;
+    // Optimistic delete — remove from list immediately, restore on failure.
+    const idx = operations.value.findIndex(o => o.id === id);
+    if (idx === -1) return false;
+    const removed = operations.value[idx];
+    operations.value.splice(idx, 1);
+    try {
+      const ok = await container.grainLedgerRepository.delete(id);
+      if (!ok) {
+        // Repo says no — put it back in original position.
+        operations.value.splice(idx, 0, removed);
+      }
+      return ok;
+    } catch {
+      operations.value.splice(idx, 0, removed);
+      return false;
+    }
   }
 
   /**

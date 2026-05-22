@@ -10,6 +10,13 @@ import SectionCard from '../components/SectionCard.vue';
 import SwipeItem from '../components/SwipeItem.vue';
 import AppSpinner from '../components/AppSpinner.vue';
 import { useConfirmSheet } from '../composables/useConfirmSheet';
+import { hapticHeavy, hapticMedium } from '../../services/Haptics';
+import PullToRefresh from '../components/PullToRefresh.vue';
+
+async function onPullRefresh(done: () => void) {
+  await store.load().catch(() => {});
+  done();
+}
 
 const { t } = useI18n();
 const router = useRouter();
@@ -40,6 +47,7 @@ const filteredRecords = computed(() => {
 });
 
 async function clearAll() {
+  hapticHeavy(); // Task #10/3 — destructive (clear all history)
   const ok = await confirm({
     title: t('history.confirmClear'),
     destructive: true,
@@ -50,6 +58,8 @@ async function clearAll() {
 }
 
 async function removeRecord(id: string) {
+  // Task #10/3 — medium impact on swipe-delete tap (no confirm dialog here).
+  hapticMedium();
   const ok = await store.remove(id);
   if (!ok) {
     toast.show(t('common.error'), 'error');
@@ -68,6 +78,7 @@ function loadRecord(record: (typeof store.records)[number]) {
 </script>
 
 <template>
+  <PullToRefresh @refresh="onPullRefresh">
   <div class="history-view">
     <div class="header">
       <h2>{{ t('history.title') }}</h2>
@@ -148,6 +159,7 @@ function loadRecord(record: (typeof store.records)[number]) {
       </template>
     </SwipeItem>
   </div>
+  </PullToRefresh>
 </template>
 
 <style scoped>

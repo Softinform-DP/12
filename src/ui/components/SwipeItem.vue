@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, useSlots, onMounted, onBeforeUnmount } from 'vue';
+import { hapticLight } from '../../services/Haptics';
 
 const props = withDefaults(defineProps<{
   /** Width of the right actions panel (left swipe) in px */
@@ -53,6 +54,9 @@ let startX = 0;
 let startY = 0;
 let startOffset = 0;
 let directionLocked: 'h' | 'v' | null = null;
+// Task #10/3 — track threshold crossing for one-shot haptic per gesture.
+// Apple HIG: light impact when user's swipe crosses the "will commit on release" point.
+let hapticFiredThisGesture = false;
 
 function onTouchStart(e: TouchEvent) {
   if (props.disabled) return;
@@ -61,6 +65,7 @@ function onTouchStart(e: TouchEvent) {
   startOffset = offsetX.value;
   directionLocked = null;
   swiping.value = true;
+  hapticFiredThisGesture = false;
 }
 
 function onTouchMove(e: TouchEvent) {
@@ -99,6 +104,17 @@ function onTouchMove(e: TouchEvent) {
   }
 
   offsetX.value = newOffset;
+
+  // Task #10/3 — light impact when user crosses the snap-open threshold
+  // during the swipe (Apple HIG: tactile preview of commit point).
+  // Same threshold values used in onTouchEnd for snap decision.
+  const rightThreshold = props.actionsWidth * 0.35;
+  const leftThreshold = props.leftActionsWidth * 0.35;
+  const past = newOffset < -rightThreshold || (hasLeftActions() && newOffset > leftThreshold);
+  if (past && !hapticFiredThisGesture) {
+    hapticLight();
+    hapticFiredThisGesture = true;
+  }
 }
 
 function onTouchEnd() {

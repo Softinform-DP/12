@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { paywall, PRODUCT_IDS } from '../../services/Paywall';
+import { hapticMedium, hapticSuccess, hapticError, hapticLight } from '../../services/Haptics';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -30,17 +31,23 @@ const purchasing = ref(false);
 const error = ref('');
 
 async function subscribe() {
+  // Task #10/3 — medium impact at purchase tap (Apple HIG: primary financial action).
+  hapticMedium();
   purchasing.value = true;
   error.value = '';
   try {
     const productId = selectedPlan.value === 'yearly' ? PRODUCT_IDS.yearly : PRODUCT_IDS.monthly;
     const ok = await paywall.purchase(productId);
     if (ok) {
+      // Apple HIG: notification success after payment completion.
+      hapticSuccess();
       router.back();
     } else {
+      hapticError();
       error.value = t('subscribe.error');
     }
   } catch {
+    hapticError();
     error.value = t('subscribe.error');
   } finally {
     purchasing.value = false;
@@ -48,13 +55,17 @@ async function subscribe() {
 }
 
 async function restorePurchases() {
+  // Task #10/3 — light tap acknowledgement (restore is async, no big "save" feel).
+  hapticLight();
   purchasing.value = true;
   error.value = '';
   const ok = await paywall.restore();
   purchasing.value = false;
   if (ok) {
+    hapticSuccess();
     router.back();
   } else {
+    hapticError();
     error.value = t('settings.noSubscription');
   }
 }

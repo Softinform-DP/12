@@ -7,6 +7,7 @@ import { useElevatorStore } from '../stores/useElevatorStore';
 import { useGrainLedgerStore } from '../stores/useGrainLedgerStore';
 import { useConfirmSheet } from '../composables/useConfirmSheet';
 import { useToast } from '../composables/useToast';
+import { hapticLight, hapticSuccess, hapticError } from '../../services/Haptics';
 import { paywall } from '../../services/Paywall';
 import AppSelect from '../components/AppSelect.vue';
 import { SUPPORTED_LOCALES } from '../../i18n';
@@ -47,6 +48,7 @@ async function onValuationMethodChange(newMethod: ValuationMethod) {
   if (newMethod === settings.valuationMethod) {
     return;
   }
+  // Note: AppSelect already fires hapticSelection on actual value change.
 
   // Defensive load — ensure ledger ops are available for counting.
   try {
@@ -222,12 +224,16 @@ async function manageSubscription() {
 }
 
 async function restorePurchases() {
+  // Task #10/3 — light tap acknowledge, then success/error haptic on result.
+  hapticLight();
   restoreStatus.value = 'loading';
   try {
     const found = await paywall.restore();
     restoreStatus.value = found ? 'success' : 'not_found';
+    if (found) hapticSuccess(); else hapticError();
   } catch {
     restoreStatus.value = 'not_found';
+    hapticError();
   }
   setTimeout(() => { restoreStatus.value = 'idle'; }, 3000);
 }
@@ -373,7 +379,7 @@ async function restorePurchases() {
           <input
             type="checkbox"
             :checked="settings.autoUpdateCulturePrices"
-            @change="settings.setAutoUpdateCulturePrices(($event.target as HTMLInputElement).checked)"
+            @change="hapticLight(); settings.setAutoUpdateCulturePrices(($event.target as HTMLInputElement).checked)"
           />
           <span class="toggle-slider" />
         </label>

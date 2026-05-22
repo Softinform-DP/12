@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { hapticLight } from '../../services/Haptics';
 
 const props = defineProps<{
   open: boolean;
@@ -18,7 +19,12 @@ let startTime = 0;
 
 watch(() => props.open, (val) => {
   document.body.style.overflow = val ? 'hidden' : '';
-  if (val) { dragY.value = 0; dragging.value = false; }
+  if (val) {
+    dragY.value = 0;
+    dragging.value = false;
+    // Task #10/3 — light haptic on sheet appear (Apple HIG: subtle UI transition).
+    hapticLight();
+  }
 });
 
 function onTouchStart(e: TouchEvent) {
@@ -79,46 +85,64 @@ function onTouchEnd() {
 </template>
 
 <style scoped>
+/* Task #10/Polish — glassmorphism aligned with iOS 26 Liquid Glass / Material 3 Expressive
+   guidance from May-2026 sources (Josh Comeau, Apple HIG, Material Design 3).
+   Tunables:
+     • Sheet blur 18px (Josh ~16-20 range; iOS Liquid Glass softer than older iOS 16 sheets).
+     • Saturation 140% (Josh) — lifts colors behind glass without over-saturating.
+     • Brightness ±10% adapts per theme (light: 108% to brighten dim content behind;
+       dark: 115% to lift mid-tones for legibility).
+     • Surface opacity ~62% (true glass-feel) — was 78% which read as semi-opaque card.
+     • Overlay blur 4px (gentle hint, sheet does heavy lifting).
+     • color-mix in oklch — perceptually uniform blending (2024+ baseline; srgb fallback). */
 .sheet-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.28);
   display: flex;
   align-items: flex-end;
   z-index: 1000;
-  /* Task #10/Polish — soft blur of underlying content while sheet is open.
-     iOS 17+/Chrome 76+/Safari 18+ support backdrop-filter natively. */
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  /* Older devices — fall back to a slightly darker dim overlay. */
   .sheet-overlay { background: rgba(0, 0, 0, 0.5); }
 }
 .sheet-content {
   width: 100%;
-  /* Cap by viewport minus keyboard so textarea inside sheet stays above
-     the on-screen keyboard. iOS Safari 16+ exposes keyboard-inset-height;
-     Android Chrome WebView falls back to 0 (Android handles via native
-     adjustResize). FB-002. */
   max-height: calc(85vh - env(keyboard-inset-height, 0px));
-  /* Task #10/Polish — glassmorphism panel. Translucent fill + heavy blur of
-     content behind. Falls back to solid card-bg when filter unsupported. */
-  background: color-mix(in srgb, var(--color-card-bg) 78%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  border-radius: 16px 16px 0 0;
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  background: color-mix(in oklch, var(--color-card-bg) 62%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(108%);
+  backdrop-filter: blur(18px) saturate(140%) brightness(108%);
+  border-radius: 20px 20px 0 0; /* iOS 26 Liquid Glass: softer top corners (20-24) */
+  border-top: 1px solid color-mix(in oklch, var(--color-border) 50%, transparent);
+  /* Subtle top-light specular hint (Apple Liquid Glass refraction approximation) */
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, white 35%, transparent),
+    0 -2px 20px rgba(0, 0, 0, 0.06);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   transition: transform 0.2s ease;
   padding-bottom: max(env(safe-area-inset-bottom, 0px), env(keyboard-inset-height, 0px));
 }
+/* Dark mode: invert brightness adjustment + slightly stronger highlight for depth */
+.theme-dark .sheet-content {
+  -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(115%);
+  backdrop-filter: blur(18px) saturate(140%) brightness(115%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, white 12%, transparent),
+    0 -2px 20px rgba(0, 0, 0, 0.3);
+}
+/* Browsers without backdrop-filter — solid fill (graceful degradation) */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet-content { background: var(--color-card-bg); }
 }
+/* color-mix in oklch is Chromium 111+/Safari 16.4+. Fallback to srgb form,
+   then to solid for very old browsers. */
+@supports not (background: color-mix(in oklch, white 50%, transparent)) {
+  .sheet-content { background: color-mix(in srgb, var(--color-card-bg) 62%, transparent); }
+}
 @supports not (background: color-mix(in srgb, white 50%, transparent)) {
-  /* color-mix is Chromium 111+/Safari 16.2+. Older browsers — solid fill. */
   .sheet-content { background: var(--color-card-bg); }
 }
 .sheet-content.sheet-dragging {

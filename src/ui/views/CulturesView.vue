@@ -10,6 +10,7 @@ import SectionCard from '../components/SectionCard.vue';
 import PriceSparkline from '../components/PriceSparkline.vue';
 import AppSpinner from '../components/AppSpinner.vue';
 import type { Culture } from '../../domain/interfaces/types';
+import { hapticHeavy } from '../../services/Haptics';
 
 const { t } = useI18n();
 const store = useCultureStore();
@@ -132,6 +133,7 @@ async function submitEditPrice() {
 }
 
 async function deleteCulture(culture: Culture) {
+  hapticHeavy(); // Task #10/3 — destructive confirm
   const ok = await confirm({
     title: t('common.delete') + ' "' + culture.name + '"?',
     destructive: true,

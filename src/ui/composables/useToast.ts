@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { hapticSuccess, hapticError } from '../../services/Haptics';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -21,6 +22,10 @@ export function useToast() {
   function show(message: string, type: ToastType = 'success', duration = 2500) {
     const id = nextId++;
     toasts.value.push({ id, message, type });
+    // Task #10/3 — auto-haptic for success/error (Apple HIG: notification feedback).
+    // 'info' toasts (e.g. neutral hints) deliberately don't fire — would feel like spam.
+    if (type === 'success') hapticSuccess();
+    else if (type === 'error') hapticError();
     setTimeout(() => {
       toasts.value = toasts.value.filter(t => t.id !== id);
     }, duration);

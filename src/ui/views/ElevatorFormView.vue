@@ -9,6 +9,7 @@ import { useToast } from '../composables/useToast';
 import { ProcessingOrder, TonnePercentMethod, StorageBasis } from '../../domain/interfaces/types';
 import type { ElevatorRates, ElevatorRatesSnapshot, CulturePriceEntry } from '../../domain/interfaces/types';
 import { useNumberFormat } from '../composables/useNumberFormat';
+import { hapticLight } from '../../services/Haptics';
 import AppInput from '../components/AppInput.vue';
 import AppSelect from '../components/AppSelect.vue';
 import SectionCard from '../components/SectionCard.vue';
@@ -539,7 +540,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
         </template>
 
         <label class="auto-update-toggle">
-          <input type="checkbox" v-model="form.autoUpdatePrices" />
+          <input type="checkbox" v-model="form.autoUpdatePrices" @change="hapticLight" />
           <span>{{ t('elevators.autoUpdatePrices') }}</span>
         </label>
         <div class="ec-hint">{{ t('elevators.culturePricesHint') }}</div>
@@ -562,11 +563,11 @@ onBeforeRouteLeave(async (_to, _from, next) => {
           </label>
         </div>
         <label class="auto-update-toggle">
-          <input type="checkbox" v-model="form.autoUpdateRates" />
+          <input type="checkbox" v-model="form.autoUpdateRates" @change="hapticLight" />
           <span>{{ t('elevators.autoUpdateRates') }}</span>
         </label>
         <label v-if="cultureStore.cultures.length > 0" class="auto-update-toggle">
-          <input type="checkbox" v-model="form.singleTariff" />
+          <input type="checkbox" v-model="form.singleTariff" @change="hapticLight" />
           <span>{{ t('elevators.singleTariff') }}</span>
         </label>
         <!-- Rates history inline -->

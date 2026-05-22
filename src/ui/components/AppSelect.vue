@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { hapticSelection } from '../../services/Haptics';
 
 const props = defineProps<{
   modelValue: string;
@@ -23,7 +24,11 @@ const selectId = computed(() =>
 );
 
 function onChange(event: Event) {
-  emit('update:modelValue', (event.target as HTMLSelectElement).value);
+  const newValue = (event.target as HTMLSelectElement).value;
+  // Task #10/3 — selection haptic on actual value change (Apple HIG: picker move).
+  // Native select fires change only when value differs, so this is always meaningful.
+  if (newValue !== props.modelValue) hapticSelection();
+  emit('update:modelValue', newValue);
   emit('change');
 }
 </script>

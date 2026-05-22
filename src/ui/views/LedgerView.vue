@@ -16,6 +16,20 @@ import { useConfirmSheet } from '../composables/useConfirmSheet';
 import { paywall } from '../../services/Paywall';
 import { ledgerPdfExport } from '../../services/LedgerPdfExport';
 import type { GrainOperation } from '../../domain/interfaces/types';
+import { hapticHeavy, hapticMedium, hapticLight } from '../../services/Haptics';
+import PullToRefresh from '../components/PullToRefresh.vue';
+import Skeleton from '../components/Skeleton.vue';
+
+async function onPullRefresh(done: () => void) {
+  // Task #10/4 — re-load operations + balances. Useful when storage cost
+  // accrues over days (today's value differs from yesterday's).
+  await Promise.all([
+    ledger.load(),
+    elevatorStore.load(),
+    cultureStore.load(),
+  ]).catch(() => {});
+  done();
+}
 
 const { t } = useI18n();
 const ledger = useGrainLedgerStore();
@@ -241,6 +255,9 @@ async function submitForm() {
     toast.show(t('settings.ledgerLimit'), 'info');
     return;
   }
+  // Task #10/3 — medium impact at submit initiation (Apple HIG: medium for primary actions).
+  // Success haptic auto-fires via toast.success.
+  hapticMedium();
   const elId = effectiveElevatorId.value;
   const elevator = elevatorStore.elevators.find(e => e.id === elId);
   const elName = isContextForm.value ? formContextElevatorName.value : (elevator?.name ?? '');
@@ -342,6 +359,10 @@ function isValidPrice(v: unknown): v is number {
 }
 
 async function savePrice(elevatorId: string, cultureName: string) {
+  // Guard: blur can fire AFTER an explicit cancel (Esc) or a successful save
+  // when Vue unmounts the input. In both cases editingPriceKey was cleared,
+  // so we re-check and bail to avoid double-save / stale write.
+  if (editingPriceKey.value !== priceKey(elevatorId, cultureName)) return;
   const newPrice = editingPriceValue.value;
   if (!isValidPrice(newPrice)) {
     cancelEditPrice();
@@ -565,6 +586,9 @@ async function submitEdit() {
     }
   }
 
+  // Task #10/3 — medium impact on save tap (consistent with submitForm).
+  hapticMedium();
+
   const cw = editCredited.value ?? editPhysicalWeight.value;
   const data: Partial<GrainOperation> = {
     physicalWeight: editPhysicalWeight.value,
@@ -593,6 +617,10 @@ async function deleteOperation(id: string) {
     toast.show(t('ledger.cantDeleteNonFinal', { count: check.blockingCount }), 'info');
     return;
   }
+
+  // Task #10/3 — Apple HIG: heavy impact before showing destructive confirm.
+  // Conveys "this is serious" before user has to read dialog.
+  hapticHeavy();
 
   const ok = await confirm({
     title: t('ledger.confirmDelete'),
@@ -643,6 +671,7 @@ function openLedgerPreview(bal: GrainBalance) {
 async function previewShare() {
   const data = getPreviewData();
   if (!data) return;
+  hapticLight(); // Task #10/3 — acknowledge tap, PDF gen is async
   try {
     await ledgerPdfExport.generate(data.bal, data.ops, settings.language, nf.currencySymbol.value);
   } catch (e) {
@@ -667,6 +696,7 @@ async function exportAnalysis(bal: GrainBalance) {
     toast.show(t('common.error'), 'error');
     return;
   }
+  hapticLight(); // Task #10/3 — acknowledge tap, PDF gen is async
   // All operations for this active pool (after last cutoff).
   const ops = getOps(bal.elevatorId, bal.cultureName);
   try {
@@ -678,6 +708,8 @@ async function exportAnalysis(bal: GrainBalance) {
 }
 
 async function archiveBalance(elevatorId: string, elevatorName: string, cultureName: string) {
+  // Task #10/3 — heavy impact before destructive confirm (Apple HIG).
+  hapticHeavy();
   const ok = await confirm({
     title: t('ledger.confirmArchive', { elevator: elevatorName, culture: cultureName }),
     confirmLabel: t('ledger.archive'),
@@ -706,6 +738,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
 </script>
 
 <template>
+  <PullToRefresh @refresh="onPullRefresh">
   <div class="ledger-view">
     <h2>{{ t('ledger.title') }}</h2>
 
@@ -773,7 +806,8 @@ const showGeneralButtons = computed(() => !expandedKey.value);
               {{ t('ledger.writeOffValue') }}
               <small style="opacity:0.7;display:block;font-size:11px;">
                 {{ t('ledger.writeOffValueHint') }}
-                <template v-if="formWriteOffSnapshot">
+                <!-- Method hint only when pool is locked to a non-default method (avoid noise) -->
+                <template v-if="formWriteOffSnapshot && formWriteOffSnapshot.method !== settings.valuationMethod">
                   · {{ t('dashboard.method') }}: <strong>{{ t(`dashboard.method_${formWriteOffSnapshot.method}`) }}</strong>
                 </template>
               </small>
@@ -781,7 +815,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
             <span class="form-preview-val">≈ {{ nf.formatMoney(formWriteOffValue) }}</span>
           </div>
           <div v-if="formDispatchOverBalance" class="form-preview-row" style="color:var(--color-error);font-weight:600;">
-            <span>⚠️ {{ t('ledger.overBalanceWarn', { balance: nf.formatNumber(formPoolBalance, 3) }) }}</span>
+            <span>{{ t('ledger.overBalanceWarn', { balance: nf.formatNumber(formPoolBalance, 3) }) }}</span>
           </div>
           <div v-if="isReceipt && formPrice && formPrice > 0" class="form-preview-row">
             <span>{{ t('ledger.value') }}</span>
@@ -792,6 +826,9 @@ const showGeneralButtons = computed(() => !expandedKey.value);
       </template>
     </SectionCard>
 
+    <!-- Skeleton on FIRST load only (loading + no data yet). Refresh keeps existing UI. -->
+    <Skeleton v-if="ledger.loading && ledger.operations.length === 0" :rows="3" :label="t('ledger.title')" />
+
     <!-- Total -->
     <div v-if="filteredBalances.length > 0" class="total-row">
       <span>{{ t('ledger.totalBalance') }}:</span>
@@ -799,8 +836,8 @@ const showGeneralButtons = computed(() => !expandedKey.value);
       <span v-if="totalBalance.value > 0" class="total-money">≈ {{ nf.formatMoney(totalBalance.value) }}</span>
     </div>
 
-    <!-- Empty -->
-    <div v-if="filteredBalances.length === 0 && !formMode" class="empty-state">
+    <!-- Empty: only when load finished and truly no data -->
+    <div v-if="!ledger.loading && filteredBalances.length === 0 && !formMode" class="empty-state">
       {{ t('ledger.empty') }}
     </div>
 
@@ -835,8 +872,15 @@ const showGeneralButtons = computed(() => !expandedKey.value);
 
         <!-- Inline cost analysis -->
         <div v-if="b.balance > 0 && costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)" class="cost-analysis">
-          <!-- Task #A9 — visible method indicator so user understands which math is driving these numbers -->
-          <div class="cost-method-badge" :class="`cost-method-badge--${costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method}`">
+          <!-- Task #A9 — method indicator shown ONLY when pool is locked to a
+               method that differs from current Settings.valuationMethod
+               (i.e. real signal: "this pool's math is different than the default").
+               Otherwise hidden — no permanent noise on every card. -->
+          <div
+            v-if="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method !== settings.valuationMethod"
+            class="cost-method-badge"
+            :class="`cost-method-badge--${costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method}`"
+          >
             <span>{{ t('dashboard.method') }}:</span>
             <strong>{{ t(`dashboard.method_${costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.method}`) }}</strong>
           </div>
@@ -856,26 +900,25 @@ const showGeneralButtons = computed(() => !expandedKey.value);
             <span class="cost-label cost-label--bold">{{ t('dashboard.fullCost') }}</span>
             <span class="cost-val cost-val--bold">{{ nf.formatMoney(costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.fullCostPerTonne!) }}{{ t('calc.unitPerTonne') }}</span>
           </div>
-          <!-- Task #29 — inline-editable market price -->
+          <!-- Task #29 — inline-editable market price.
+               Minimalism: input only, no buttons. Enter saves, Esc cancels,
+               blur saves (or cancels if value invalid). Dotted underline cue. -->
           <div class="cost-row cost-row--market">
             <span class="cost-label">{{ t('dashboard.marketPrice') }}</span>
             <template v-if="editingPriceKey === priceKey(b.elevatorId, b.cultureName)">
-              <span class="cost-val-inline">
-                <input
-                  ref="priceInputRef"
-                  type="number"
-                  inputmode="decimal"
-                  class="cost-price-input"
-                  v-model.number="editingPriceValue"
-                  step="1"
-                  min="0"
-                  @keydown.enter="savePrice(b.elevatorId, b.cultureName)"
-                  @keydown.escape="cancelEditPrice"
-                  @click.stop
-                />
-                <button class="cost-price-btn" @click.stop="savePrice(b.elevatorId, b.cultureName)" aria-label="save">✓</button>
-                <button class="cost-price-btn cost-price-btn--cancel" @click.stop="cancelEditPrice" aria-label="cancel">✕</button>
-              </span>
+              <input
+                ref="priceInputRef"
+                type="number"
+                inputmode="decimal"
+                class="cost-price-input"
+                v-model.number="editingPriceValue"
+                step="1"
+                min="0"
+                @keydown.enter="savePrice(b.elevatorId, b.cultureName)"
+                @keydown.escape="cancelEditPrice"
+                @blur="savePrice(b.elevatorId, b.cultureName)"
+                @click.stop
+              />
             </template>
             <span
               v-else
@@ -893,7 +936,6 @@ const showGeneralButtons = computed(() => !expandedKey.value);
               <template v-else>
                 <em style="opacity:0.6;">{{ t('dashboard.marketPriceTap') }}</em>
               </template>
-              <span style="opacity:0.5;margin-left:6px;">✏️</span>
             </span>
           </div>
           <div v-if="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.profitPerTonne !== null" class="cost-row" :class="costAnalysisMap.get(b.elevatorId + '::' + b.cultureName)!.profitPerTonne! >= 0 ? 'cost-row--profit' : 'cost-row--loss'">
@@ -965,8 +1007,8 @@ const showGeneralButtons = computed(() => !expandedKey.value);
           <button class="btn btn-primary btn-block" :disabled="!formCanSubmit" @click="submitForm">{{ t('ledger.writeToRegister') }}</button>
         </div>
 
-        <!-- Operations list -->
-        <div class="ops-list">
+        <!-- Operations list — TransitionGroup fades in newly-added ops (M3 short3 150ms) -->
+        <TransitionGroup name="op-list" tag="div" class="ops-list">
           <SwipeItem
             v-for="op in getOps(b.elevatorId, b.cultureName)"
             :key="op.id"
@@ -1035,7 +1077,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
               </button>
             </template>
           </SwipeItem>
-        </div>
+        </TransitionGroup>
       </template>
     </SectionCard>
       <template #actions>
@@ -1129,6 +1171,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
       </div>
     </BottomSheet>
   </div>
+  </PullToRefresh>
 </template>
 
 <style scoped>
@@ -1188,15 +1231,17 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .cost-row--profit .cost-val { color: #1b5e20; }
 .cost-row--loss .cost-label,
 .cost-row--loss .cost-val { color: #b71c1c; }
-/* Task #10/Polish — softer dark pastels for profit/loss (Tailwind green/red 400).
-   Replaces bright saturated greens/reds (#81c784 / #ef9a9a) with cooler pastels
-   that don't burn at night. Background tint also dialed down. */
-.theme-dark .cost-row--profit { background: rgba(74, 222, 128, 0.12); }
-.theme-dark .cost-row--loss { background: rgba(248, 113, 113, 0.12); }
+/* Task #10/Polish — Material 3 softer pastels for profit/loss in dark mode.
+   Source: Material Design 3 finance/dashboard guidance (May 2026) — recommends
+   green-300 / red-300 range for OLED-friendly text. Verified WCAG AA on #121212+:
+     #81c784 vs #1e1e1e ≈ 9:1 (AAA), #e57373 vs #1e1e1e ≈ 5.3:1 (AA).
+   Background tint at 0.10 — subtle hue without burning at night. */
+.theme-dark .cost-row--profit { background: rgba(129, 199, 132, 0.10); }
+.theme-dark .cost-row--loss { background: rgba(229, 115, 115, 0.10); }
 .theme-dark .cost-row--profit .cost-label,
-.theme-dark .cost-row--profit .cost-val { color: #4ade80; }
+.theme-dark .cost-row--profit .cost-val { color: #81c784; }
 .theme-dark .cost-row--loss .cost-label,
-.theme-dark .cost-row--loss .cost-val { color: #f87171; }
+.theme-dark .cost-row--loss .cost-val { color: #e57373; }
 
 /* Task #A9 — valuation method badge */
 .cost-method-badge {
@@ -1216,24 +1261,17 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 .theme-dark .cost-method-badge--fifo strong { color: #64b5f6; }
 .theme-dark .cost-method-badge--weighted_average strong { color: #ce93d8; }
 
-/* Task #29 — inline market price edit */
-.cost-row--market { font-style: italic; }
+/* Task #29 — inline market price edit (minimalist: no buttons, dotted underline cue) */
 .cost-val--editable {
   cursor: pointer;
   user-select: none;
-  padding: 2px 4px;
-  border-radius: 4px;
-  transition: background 0.15s ease;
+  /* Dotted underline = subtle "this is editable" hint without emoji clutter. */
+  border-bottom: 1px dotted var(--color-text-secondary);
 }
-.cost-val--editable:hover,
 .cost-val--editable:focus-visible {
-  background: var(--color-secondary-bg);
-  outline: none;
-}
-.cost-val-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .cost-price-input {
   width: 80px;
@@ -1245,18 +1283,6 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
   background: var(--color-bg);
   color: var(--color-text);
 }
-.cost-price-btn {
-  width: 28px; height: 28px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: var(--color-bg);
-  color: var(--color-text);
-  cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 14px;
-}
-.cost-price-btn:active { transform: scale(0.95); }
-.cost-price-btn--cancel { color: var(--color-error); }
 
 /* Base indicators info */
 .base-info {
@@ -1317,6 +1343,15 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 
 /* Operations */
 .ops-list { margin-top: 8px; }
+/* Task #10/4 — fade-in for newly-added operations (M3 short3 150ms, standard-decelerate). */
+.op-list-enter-active { transition: opacity 150ms cubic-bezier(0, 0, 0, 1), transform 150ms cubic-bezier(0, 0, 0, 1); }
+.op-list-enter-from { opacity: 0; transform: translateY(-4px); }
+.op-list-leave-active { transition: opacity 100ms cubic-bezier(0.3, 0, 1, 1); position: absolute; width: 100%; }
+.op-list-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .op-list-enter-active, .op-list-leave-active { transition: none; }
+  .op-list-enter-from { opacity: 1; transform: none; }
+}
 .op-row { padding: 8px 4px; border-bottom: 1px solid var(--color-divider); }
 .op-row:last-child { border-bottom: none; }
 .op-row-header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }

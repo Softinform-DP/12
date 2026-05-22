@@ -12,6 +12,7 @@ import SwipeItem from '../components/SwipeItem.vue';
 import AppSpinner from '../components/AppSpinner.vue';
 import { useConfirmSheet } from '../composables/useConfirmSheet';
 import type { ElevatorProfile } from '../../domain/interfaces/types';
+import { hapticHeavy } from '../../services/Haptics';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -49,6 +50,7 @@ function useElevator(elevator: ElevatorProfile) {
 }
 
 async function deleteElevator(elevator: ElevatorProfile) {
+  hapticHeavy(); // Task #10/3 — destructive confirm
   const ok = await confirm({
     title: t('elevators.confirmDelete', { name: elevator.name }),
     destructive: true,

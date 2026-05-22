@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
+import { hapticSelection } from '../../services/Haptics';
 const { t } = useI18n();
 const route = useRoute();
 
@@ -19,6 +20,12 @@ function isActive(path: string): boolean {
 
 function showBadge(_path: string): boolean {
   return false;
+}
+
+/** Task #10/3 — light selection tick on tab switch (Apple HIG: navigation selection).
+ *  Only fires when actually navigating to a DIFFERENT tab (no spam if re-tapped). */
+function onTabTap(path: string) {
+  if (!isActive(path)) hapticSelection();
 }
 </script>
 
@@ -39,6 +46,7 @@ function showBadge(_path: string): boolean {
         :to="tab.path"
         class="tab-item"
         :class="{ active: isActive(tab.path) }"
+        @click="onTabTap(tab.path)"
       >
         <div class="tab-icon-wrap">
           <div class="tab-icon" :data-icon="tab.icon"></div>

@@ -11,6 +11,15 @@ import SwipeItem from '../components/SwipeItem.vue';
 import PriceSparkline from '../components/PriceSparkline.vue';
 import { GrainPriceType } from '../../domain/interfaces/types';
 import type { Culture } from '../../domain/interfaces/types';
+import PullToRefresh from '../components/PullToRefresh.vue';
+
+async function onPullRefresh(done: () => void) {
+  await Promise.all([
+    cultureStore.load(),
+    elevatorStore.load(),
+  ]).catch(() => {});
+  done();
+}
 
 const { t } = useI18n();
 const cultureStore = useCultureStore();
@@ -220,6 +229,7 @@ const showHidden = ref(false);
 </script>
 
 <template>
+  <PullToRefresh @refresh="onPullRefresh">
   <div class="prices-view">
     <h2>{{ t('nav.prices') }}</h2>
 
@@ -370,6 +380,7 @@ const showHidden = ref(false);
       </template>
     </div>
   </div>
+  </PullToRefresh>
 </template>
 
 <style scoped>
