@@ -169,10 +169,15 @@ onBeforeUnmount(() => {
         <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
       </svg>
     </div>
-    <!-- Content shifts down slightly while pulling for organic feel -->
+    <!-- v72.3 fix — content transform ONLY applied when actively pulling or refreshing.
+         Was: empty transform always present → iOS WKWebView composite-layer subtly offset
+         touch hit-test from visual position → user reported "finger above swipe row".
+         Now: when idle, NO transform style → DOM box matches touch coords exactly. -->
     <div
       class="ptr-content"
-      :style="{ transform: `translateY(${refreshing ? THRESHOLD_PX * 0.5 : pullDistance * 0.5}px)` }"
+      :style="(refreshing || pullDistance > 0)
+        ? { transform: `translateY(${refreshing ? THRESHOLD_PX * 0.5 : pullDistance * 0.5}px)` }
+        : {}"
     >
       <slot />
     </div>

@@ -1402,14 +1402,15 @@ h2 { font-size: 20px; margin: 0 0 10px 0; }
 
 /* Operations */
 .ops-list { margin-top: 8px; }
-/* Task #10/4 — fade-in for newly-added operations (M3 short3 150ms, standard-decelerate). */
-.op-list-enter-active { transition: opacity 150ms cubic-bezier(0, 0, 0, 1), transform 150ms cubic-bezier(0, 0, 0, 1); }
-.op-list-enter-from { opacity: 0; transform: translateY(-4px); }
+/* v72.3 — opacity-only fade-in (transform removed: was creating brief hit-area offset
+   between visible row position and touch coord during enter animation). */
+.op-list-enter-active { transition: opacity 150ms cubic-bezier(0, 0, 0, 1); }
+.op-list-enter-from { opacity: 0; }
 .op-list-leave-active { transition: opacity 100ms cubic-bezier(0.3, 0, 1, 1); position: absolute; width: 100%; }
 .op-list-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .op-list-enter-active, .op-list-leave-active { transition: none; }
-  .op-list-enter-from { opacity: 1; transform: none; }
+  .op-list-enter-from { opacity: 1; }
 }
 .op-row { padding: 8px 4px; border-bottom: 1px solid var(--color-divider); }
 .op-row:last-child { border-bottom: none; }

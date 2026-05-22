@@ -131,6 +131,13 @@ function loadRecord(record: (typeof store.records)[number]) {
             <span class="record-date">{{ formatDate(record.createdAt) }}</span>
             <span class="record-elevator">{{ record.elevatorName }}</span>
           </div>
+          <!-- v72.6 — show culture name + grain price used at save time -->
+          <div v-if="record.cultureName" class="record-culture-row">
+            <span class="record-culture">{{ record.cultureName }}</span>
+            <span v-if="record.input.grainPrice > 0" class="record-grain-price">
+              {{ nf.formatMoney(record.input.grainPrice) }}/{{ t('calc.unitTonne') }}
+            </span>
+          </div>
           <div class="record-details">
             <div class="record-row">
               <span>{{ t('history.weight') }}:</span>
@@ -241,6 +248,16 @@ function loadRecord(record: (typeof store.records)[number]) {
   font-weight: 600;
   color: var(--color-primary);
 }
+/* v72.6 — culture name + grain price row */
+.record-culture-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.record-culture { font-weight: 600; color: var(--color-text); }
+.record-grain-price { color: var(--color-text-secondary); font-size: 12px; }
 .record-note {
   font-size: 12px;
   color: var(--color-text-secondary);
