@@ -582,6 +582,179 @@ export class LedgerPdfExport {
     await this.sharePdf(pdfBlob, fileName);
   }
 
+  /**
+   * v72.5 — HTML preview of analysis report for in-app viewing BEFORE saving PDF.
+   * Mirrors `buildHtml` (Form 36) pattern: returns HTML string for iframe srcdoc.
+   * Caller shows in BottomSheet with optional Share button that triggers
+   * `generateAnalysisReport` for actual PDF.
+   */
+  buildAnalysisHtml(
+    balance: GrainBalance,
+    operations: GrainOperation[],
+    costAnalysis: {
+      avgPurchasePrice: number;
+      avgServiceCost: number | null;
+      ongoingStoragePerTonne: number | null;
+      fullCostPerTonne: number | null;
+      sellPrice: number;
+      profitPerTonne: number | null;
+      method: 'fifo' | 'weighted_average';
+    },
+    locale: string = 'uk',
+    currencySymbol: string = '',
+  ): string {
+    const L = this.getLabels(locale);
+    const localeTag = locale === 'uk' ? 'uk-UA' : locale === 'kk' ? 'kk-KZ' : 'en-US';
+    const cur = currencySymbol ? ` ${this.escapeHtml(currencySymbol)}` : '';
+    const money = (n: number) => n.toFixed(2);
+    const fmt = (n: number, d = 3) => n.toFixed(d);
+
+    const sorted = [...operations].sort(
+      (a, b) => a.date.localeCompare(b.date)
+        || a.createdAt.localeCompare(b.createdAt)
+        || a.id.localeCompare(b.id),
+    );
+    const firstDate = sorted.length > 0 ? this.formatDate(sorted[0].date, localeTag) : '—';
+    const lastDate = sorted.length > 0 ? this.formatDate(sorted[sorted.length - 1].date, localeTag) : '—';
+
+    const receipts = sorted.filter(o => o.type === 'receipt');
+    const dispatchesAll = sorted.filter(o => o.type === 'dispatch');
+    const sales = dispatchesAll.filter(o => o.salePriceProvided);
+    const neutralRemovals = dispatchesAll.filter(o => !o.salePriceProvided);
+
+    const totalReceiptCredited = receipts.reduce((s, o) => s + o.creditedWeight, 0);
+    const allReceiptsHavePrice = receipts.length > 0 && receipts.every(o => o.totalValue != null && o.totalValue > 0);
+    const totalReceiptValue = allReceiptsHavePrice ? receipts.reduce((s, o) => s + (o.totalValue ?? 0), 0) : null;
+    const totalSoldCredited = sales.reduce((s, o) => s + o.creditedWeight, 0);
+    const totalSoldRevenue = sales.reduce((s, o) => s + (o.totalValue ?? 0), 0);
+    const totalNeutralCredited = neutralRemovals.reduce((s, o) => s + o.creditedWeight, 0);
+    const totalRealizedMargin = sales.reduce((s, o) => s + (o.realizedMargin ?? 0), 0);
+
+    const safeName = this.escapeHtml(balance.elevatorName);
+    const safeCulture = this.escapeHtml(balance.cultureName);
+    const methodLabel = L[`method_${costAnalysis.method}`] || costAnalysis.method;
+    const methodColor = costAnalysis.method === 'fifo' ? '#1565c0' : '#6a1b9a';
+
+    const summaryRows: [string, string][] = [
+      [L.totalReceived, `${fmt(totalReceiptCredited)} ${L.tonnes}`],
+    ];
+    if (totalReceiptValue !== null) {
+      summaryRows.push([L.totalReceiptValue, `${money(totalReceiptValue)}${cur}`]);
+    }
+    if (totalSoldCredited > 0) {
+      summaryRows.push([L.totalSold, `${fmt(totalSoldCredited)} ${L.tonnes}`]);
+      summaryRows.push([L.totalRevenue, `${money(totalSoldRevenue)}${cur}`]);
+    }
+    if (totalNeutralCredited > 0) {
+      summaryRows.push([L.totalNeutralRemoval, `${fmt(totalNeutralCredited)} ${L.tonnes}`]);
+    }
+    summaryRows.push([L.currentBalance, `${fmt(balance.balance)} ${L.tonnes}`]);
+    if (sales.length > 0) {
+      summaryRows.push([L.totalRealizedMargin, `${money(totalRealizedMargin)}${cur}`]);
+    }
+
+    const summaryHtml = summaryRows.map(([k, v]) => `<tr><td>${this.escapeHtml(k)}</td><td class="r">${this.escapeHtml(v)}</td></tr>`).join('');
+
+    let structureHtml = '';
+    if (balance.balance > 0 && costAnalysis.fullCostPerTonne !== null) {
+      const vp = costAnalysis.avgPurchasePrice;
+      const vs = costAnalysis.avgServiceCost ?? 0;
+      const vst = costAnalysis.ongoingStoragePerTonne ?? 0;
+      const vfull = Math.round((vp + vs + vst) * 100) / 100;
+      const rows: { label: string; perTonne: number | null; bold?: boolean; color?: string }[] = [
+        { label: L.purchaseRow, perTonne: costAnalysis.avgPurchasePrice },
+        { label: L.servicesRow, perTonne: costAnalysis.avgServiceCost },
+        { label: L.storageRow, perTonne: costAnalysis.ongoingStoragePerTonne },
+        { label: L.fullCostRow, perTonne: vfull, bold: true },
+      ];
+      if (costAnalysis.sellPrice > 0) {
+        rows.push({ label: L.marketPriceRow, perTonne: costAnalysis.sellPrice });
+        const vunr = Math.round((costAnalysis.sellPrice - vfull) * 100) / 100;
+        rows.push({
+          label: vunr >= 0 ? L.unrealizedProfit : L.unrealizedLoss,
+          perTonne: vunr,
+          bold: true,
+          color: vunr >= 0 ? '#1b5e20' : '#b71c1c',
+        });
+      }
+      const rowsHtml = rows.map(r => {
+        const style = (r.color ? `color:${r.color};` : '') + (r.bold ? 'font-weight:600;' : '');
+        const pt = r.perTonne !== null ? money(r.perTonne) : '—';
+        const total = r.perTonne !== null ? Math.round(r.perTonne * balance.balance).toString() : '—';
+        return `<tr style="${style}"><td>${this.escapeHtml(r.label)}</td><td class="r">${pt}</td><td class="r">${total}</td></tr>`;
+      }).join('');
+      structureHtml = `
+        <h3>${this.escapeHtml(L.structureTitle)}</h3>
+        <table class="t2">
+          <thead><tr><th>${this.escapeHtml(L.component)}</th><th class="r">${this.escapeHtml(L.perTonne)}${cur ? ` (${cur.trim()}/${L.tonnes})` : ''}</th><th class="r">${this.escapeHtml(L.totalForBalance)}${cur ? ` (${cur.trim()})` : ''}</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>`;
+    }
+
+    let historyHtml = '';
+    if (dispatchesAll.length > 0) {
+      const rows = dispatchesAll.map(d => {
+        const hasSale = d.salePriceProvided && d.pricePerTonne != null && d.pricePerTonne > 0;
+        const salePrice = hasSale ? money(d.pricePerTonne!) : '—';
+        const costBasisPerT = d.writeOffCostBasisTotal != null && d.creditedWeight > 0
+          ? money(d.writeOffCostBasisTotal / d.creditedWeight) : '—';
+        const margin = hasSale && d.realizedMargin != null ? money(d.realizedMargin) : '—';
+        const marginColor = d.realizedMargin != null
+          ? (d.realizedMargin >= 0 ? '#1b5e20' : '#b71c1c') : '#666';
+        const methodCell = d.valuationMethodUsed ? (L[`method_${d.valuationMethodUsed}`] || d.valuationMethodUsed) : '—';
+        return `<tr><td>${this.formatDate(d.date, localeTag)}</td><td class="r">${fmt(d.creditedWeight)}</td><td class="r">${salePrice}</td><td class="r">${costBasisPerT}</td><td class="r" style="color:${marginColor}">${margin}</td><td>${this.escapeHtml(methodCell)}</td></tr>`;
+      }).join('');
+      const totalW = dispatchesAll.reduce((s, d) => s + d.creditedWeight, 0);
+      const totalMargin = sales.reduce((s, d) => s + (d.realizedMargin ?? 0), 0);
+      historyHtml = `
+        <h3>${this.escapeHtml(L.historyTitle)}</h3>
+        <table class="t2">
+          <thead><tr><th>${this.escapeHtml(L.date)}</th><th class="r">${this.escapeHtml(L.weight)} (${L.tonnes})</th><th class="r">${this.escapeHtml(L.salePriceCol)}${cur}</th><th class="r">${this.escapeHtml(L.costBasisCol)}${cur}</th><th class="r">${this.escapeHtml(L.marginCol)}${cur}</th><th>${this.escapeHtml(L.method)}</th></tr></thead>
+          <tbody>${rows}<tr style="font-weight:600;background:#f0f7f0;"><td>${this.escapeHtml(L.total)}</td><td class="r">${fmt(totalW)}</td><td></td><td></td><td class="r">${sales.length > 0 ? money(totalMargin) : '—'}</td><td></td></tr></tbody>
+        </table>`;
+    }
+
+    return `<!DOCTYPE html>
+<html lang="${locale}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${this.escapeHtml(L.analysisTitle)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; color: #333; font-size: 14px; }
+    h1 { color: #2e7d32; font-size: 22px; margin: 0 0 8px; }
+    h3 { color: #2e7d32; font-size: 16px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #2e7d32; }
+    .meta { display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: 13px; margin-bottom: 20px; color: #555; }
+    .meta strong { color: #333; }
+    .method-badge { font-weight: 600; padding: 2px 8px; border-radius: 10px; font-size: 11px; background: #f0f0f0; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+    table.t2 { font-size: 13px; }
+    th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #e8f5e9; color: #2e7d32; font-size: 11px; text-transform: uppercase; }
+    td.r, th.r { text-align: right; }
+    .footer { margin-top: 24px; padding-top: 8px; border-top: 1px solid #ddd; font-size: 10px; color: #999; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1>${this.escapeHtml(L.analysisTitle)}</h1>
+  <div class="meta">
+    <div><strong>${this.escapeHtml(L.elevator)}:</strong> ${safeName}</div>
+    <div><strong>${this.escapeHtml(L.culture)}:</strong> ${safeCulture}</div>
+    <div><strong>${this.escapeHtml(L.period)}:</strong> ${firstDate} — ${lastDate}</div>
+    <div><strong>${this.escapeHtml(L.method)}:</strong> <span class="method-badge" style="color:${methodColor}">${this.escapeHtml(methodLabel)}</span></div>
+  </div>
+
+  <h3>${this.escapeHtml(L.summaryTitle)}</h3>
+  <table><tbody>${summaryHtml}</tbody></table>
+
+  ${structureHtml}
+  ${historyHtml}
+
+  <div class="footer">GrainCheck — graincheck.app · ${this.escapeHtml(L.analysisTitle)}</div>
+</body>
+</html>`;
+  }
+
   private async sharePdf(blob: Blob, fileName: string): Promise<void> {
     try {
       const { Capacitor, registerPlugin } = await import('@capacitor/core');

@@ -72,13 +72,18 @@ function onTouchMove(e: TouchEvent) {
   if (!swiping.value) return;
   const dx = e.touches[0].clientX - startX;
   const dy = e.touches[0].clientY - startY;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
 
-  // Lock direction after 10px movement
+  // v72.4 fix — ratio-based direction lock (was: absolute 10px → felt imprecise
+  // because casual finger drift triggered vertical lock first).
+  // Engage horizontal only when dx > dy * 1.3 (clear horizontal intent), or
+  // vertical when dy > dx * 1.3. Otherwise stay in detect-mode until ≥6px total.
   if (!directionLocked) {
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-      directionLocked = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
-    }
-    return;
+    if (adx + ady < 6) return; // dead zone — wait for real intent
+    if (adx > ady * 1.3) directionLocked = 'h';
+    else if (ady > adx * 1.3) directionLocked = 'v';
+    else return; // ambiguous — keep watching
   }
 
   if (directionLocked === 'v') return;

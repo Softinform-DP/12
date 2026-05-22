@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, nextTick, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useGrainLedgerStore, type GrainBalance } from '../stores/useGrainLedgerStore';
 import { useElevatorStore } from '../stores/useElevatorStore';
@@ -197,20 +197,38 @@ const formCredited = computed(() => {
   );
 });
 
-// Preview computes the SAME snapshot that submitForm will save (Task #M1 fix).
-// Previously used getWriteOffPrice (purchase only, weighted-only) — could mismatch
-// the locked method or omit storage/services. Now identical to actual write-off.
-const formWriteOffSnapshot = computed(() => {
-  if (!isDispatch.value || !effectiveElevatorId.value || !effectiveCulture.value || !formCredited.value) return null;
-  const elevator = elevatorStore.elevators.find(e => e.id === effectiveElevatorId.value);
-  const storageRate = elevator?.rates.storageRate ?? 0;
-  return ledger.getWriteOffSnapshot(
+// v72.3 fix — debounced snapshot (was: computed running on every keystroke,
+// causing main-thread blocking flicker for big pools). 150ms idle = smooth
+// typing without sacrificing freshness.
+type SnapshotT = ReturnType<typeof ledger.getWriteOffSnapshot> | null;
+const formWriteOffSnapshot = shallowRef<SnapshotT>(null);
+let snapshotDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  () => [
+    isDispatch.value,
     effectiveElevatorId.value,
     effectiveCulture.value,
     formCredited.value,
-    storageRate,
-  );
-});
+  ],
+  () => {
+    if (!isDispatch.value || !effectiveElevatorId.value || !effectiveCulture.value || !formCredited.value) {
+      formWriteOffSnapshot.value = null;
+      return;
+    }
+    if (snapshotDebounceTimer) clearTimeout(snapshotDebounceTimer);
+    snapshotDebounceTimer = setTimeout(() => {
+      const elevator = elevatorStore.elevators.find(e => e.id === effectiveElevatorId.value);
+      const storageRate = elevator?.rates.storageRate ?? 0;
+      formWriteOffSnapshot.value = ledger.getWriteOffSnapshot(
+        effectiveElevatorId.value,
+        effectiveCulture.value,
+        formCredited.value!,
+        storageRate,
+      );
+    }, 150);
+  },
+  { immediate: true },
+);
 
 /** Full cost basis (purchase + storage + services) per credited tonne of the dispatched grain. */
 const formWriteOffPrice = computed(() => {
@@ -531,7 +549,7 @@ function formatDate(iso: string): string {
   return isNaN(d.getTime()) ? iso : d.toLocaleDateString();
 }
 
-function startEdit(op: GrainOperation) {
+async function startEdit(op: GrainOperation) {
   editingOpId.value = op.id;
   editPhysicalWeight.value = op.physicalWeight;
   editHumidity.value = op.humidity ?? null;
@@ -543,6 +561,13 @@ function startEdit(op: GrainOperation) {
   editElevatorId.value = op.elevatorId;
   editCultureName.value = op.cultureName;
   formMode.value = null; // close any open form
+  // v72.2 fix: after edit-form mounts (next tick), scroll it into view so
+  // user actually sees the inputs (was below-fold on small screens).
+  await nextTick();
+  const el = document.querySelector(`[data-op-id="${op.id}"] .edit-form`);
+  if (el && 'scrollIntoView' in el) {
+    (el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 }
 
 function cancelEdit() { editingOpId.value = null; }
@@ -680,13 +705,32 @@ async function previewShare() {
   }
 }
 
+// v72.5 — Analysis preview state (mirrors Form 36 pattern).
+const analysisPreviewOpen = ref(false);
+const analysisPreviewHtml = ref('');
+const analysisPreviewBal = ref<GrainBalance | null>(null);
+
 /**
- * Task #31 — generate «Аналіз партії» PDF for a balance card.
- *
- * Uses the same cost-analysis data the balance card displays (lock-aware
- * snapshot), so the PDF shows numbers identical to what user sees on screen.
+ * Task #31 — open «Аналіз партії» preview as HTML in BottomSheet.
+ * User taps «Зберегти PDF» button inside sheet to actually export.
  */
-async function exportAnalysis(bal: GrainBalance) {
+function openAnalysisPreview(bal: GrainBalance) {
+  const ca = costAnalysisMap.value.get(`${bal.elevatorId}::${bal.cultureName}`);
+  if (!ca) {
+    toast.show(t('common.error'), 'error');
+    return;
+  }
+  hapticLight();
+  const ops = getOps(bal.elevatorId, bal.cultureName);
+  analysisPreviewBal.value = bal;
+  analysisPreviewHtml.value = ledgerPdfExport.buildAnalysisHtml(bal, ops, ca, settings.language, nf.currencySymbol.value);
+  analysisPreviewOpen.value = true;
+}
+
+/** Save preview as PDF (called from inside the BottomSheet share button). */
+async function analysisPreviewShare() {
+  const bal = analysisPreviewBal.value;
+  if (!bal) return;
   if (!paywall.canExport()) {
     toast.show(t('settings.exportLimit'), 'info');
     return;
@@ -696,8 +740,7 @@ async function exportAnalysis(bal: GrainBalance) {
     toast.show(t('common.error'), 'error');
     return;
   }
-  hapticLight(); // Task #10/3 — acknowledge tap, PDF gen is async
-  // All operations for this active pool (after last cutoff).
+  hapticLight();
   const ops = getOps(bal.elevatorId, bal.cultureName);
   try {
     await ledgerPdfExport.generateAnalysisReport(bal, ops, ca, settings.language, nf.currencySymbol.value);
@@ -845,7 +888,8 @@ const showGeneralButtons = computed(() => !expandedKey.value);
     <SwipeItem
       v-for="(b, bIdx) in filteredBalances"
       :key="b.elevatorId + '::' + b.cultureName"
-      :actions-width="140"
+      :actions-width="200"
+      :left-actions-width="100"
       :disabled="expandedKey === b.elevatorId + '::' + b.cultureName"
     >
     <SectionCard :class="{ 'balance-card--alt': bIdx % 2 === 1 }">
@@ -1015,7 +1059,7 @@ const showGeneralButtons = computed(() => !expandedKey.value);
             :actions-width="140"
             :disabled="editingOpId === op.id"
           >
-            <div class="op-row" :class="'op-row--' + op.type">
+            <div class="op-row" :class="'op-row--' + op.type" :data-op-id="op.id">
             <!-- Info mode -->
             <template v-if="editingOpId !== op.id">
               <div class="op-row-header">
@@ -1080,19 +1124,23 @@ const showGeneralButtons = computed(() => !expandedKey.value);
         </TransitionGroup>
       </template>
     </SectionCard>
+      <!-- v72.1 fix: split actions on both sides so 3 buttons don't overflow.
+           LEFT swipe (right-reveal) → archive (destructive-ish, single action).
+           RIGHT swipe (left-reveal) → preview + analysis (informational pair). -->
+      <template #left-actions>
+        <button class="swipe-btn-archive" @click="archiveBalance(b.elevatorId, b.elevatorName, b.cultureName)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+          {{ t('ledger.archive') }}
+        </button>
+      </template>
       <template #actions>
         <button class="swipe-btn-preview" @click="openLedgerPreview(b)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           {{ t('ledger.preview') }}
         </button>
-        <!-- Task #31 — Analysis report -->
-        <button class="swipe-btn-analysis" @click="exportAnalysis(b)">
+        <button class="swipe-btn-analysis" @click="openAnalysisPreview(b)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg>
           {{ t('ledger.analysis') }}
-        </button>
-        <button class="swipe-btn-archive" @click="archiveBalance(b.elevatorId, b.elevatorName, b.cultureName)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-          {{ t('ledger.archive') }}
         </button>
       </template>
     </SwipeItem>
@@ -1165,6 +1213,17 @@ const showGeneralButtons = computed(() => !expandedKey.value);
       <iframe class="preview-frame" :srcdoc="previewHtml" sandbox="allow-same-origin"></iframe>
       <div class="preview-actions">
         <button class="btn btn-primary" @click="previewShare()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          {{ t('common.share') }}
+        </button>
+      </div>
+    </BottomSheet>
+
+    <!-- v72.5 — Analysis preview bottom sheet -->
+    <BottomSheet :open="analysisPreviewOpen" :title="t('ledger.analysis')" @close="analysisPreviewOpen = false">
+      <iframe class="preview-frame" :srcdoc="analysisPreviewHtml" sandbox="allow-same-origin"></iframe>
+      <div class="preview-actions">
+        <button class="btn btn-primary" @click="analysisPreviewShare()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
           {{ t('common.share') }}
         </button>

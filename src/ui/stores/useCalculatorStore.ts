@@ -333,7 +333,11 @@ export const useCalculatorStore = defineStore('calculator', () => {
     logisticsRate.value = record.input.logisticsRate ?? 0;
     grainPriceType.value = record.input.grainPriceType;
     grainPrice.value = record.input.grainPrice;
-    grainInWastePercent.value = record.input.grainInWastePercent ?? settingsStore.grainInWastePercent;
+    // v72.6 fix — old records (saved before grainInWastePercent feature) lack this field.
+    // Falling back to CURRENT settings.grainInWastePercent caused recomputed result to
+    // differ from the stored result.totalCost shown in History list. Use 0 instead,
+    // which matches the pre-feature calculation behaviour.
+    grainInWastePercent.value = record.input.grainInWastePercent ?? 0;
     selectedCultureName.value = record.cultureName ?? '';
     if (record.uiState) {
       serviceSelection.value = { ...record.uiState.serviceSelection };
