@@ -75,15 +75,17 @@ function onTouchMove(e: TouchEvent) {
   const adx = Math.abs(dx);
   const ady = Math.abs(dy);
 
-  // v72.4 fix — ratio-based direction lock (was: absolute 10px → felt imprecise
-  // because casual finger drift triggered vertical lock first).
-  // Engage horizontal only when dx > dy * 1.3 (clear horizontal intent), or
-  // vertical when dy > dx * 1.3. Otherwise stay in detect-mode until ≥6px total.
+  // v72.4 + v72.3 fix — ratio-based direction lock with guaranteed commit.
+  //   • Clear intent (one axis > other × 1.3) → lock immediately at ≥6px.
+  //   • Ambiguous diagonal → keep watching, BUT force-lock to the dominant axis
+  //     once total movement ≥16px. (v72.2 BUG: pure ratio gate left diagonal
+  //     swipes permanently unlocked → swipe never engaged. This restores it.)
   if (!directionLocked) {
     if (adx + ady < 6) return; // dead zone — wait for real intent
     if (adx > ady * 1.3) directionLocked = 'h';
     else if (ady > adx * 1.3) directionLocked = 'v';
-    else return; // ambiguous — keep watching
+    else if (adx + ady >= 16) directionLocked = adx >= ady ? 'h' : 'v'; // force commit
+    else return; // still ambiguous, < 16px — keep watching
   }
 
   if (directionLocked === 'v') return;

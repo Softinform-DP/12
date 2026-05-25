@@ -175,7 +175,7 @@ defineExpose({ focus: () => inputRef.value?.focus() });
         :aria-required="required || undefined"
         class="form-input"
         :class="{ 'form-input--has-suffix': !!suffix }"
-        :inputmode="decDigits === 0 ? 'numeric' : 'decimal'"
+        :inputmode="'decimal'"
         @input="inputValue = ($event.target as HTMLInputElement).value"
         @focus="focused = true; ($event.target as HTMLInputElement).select()"
         @blur="onBlur"

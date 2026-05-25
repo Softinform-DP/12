@@ -106,8 +106,13 @@ async function bootstrap() {
     if (active.contains(target) || target === active) return;
     // Tap on another raw input/textarea — let focus move naturally
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-    // Tap on any input-related ancestor — keep focus
-    if (target.closest('input, textarea, .form-input, .form-select')) return;
+    // Tap on any input-related ancestor — keep focus.
+    // v72.3 ROOT CAUSE: AppInput renders <div.input-wrapper><input.form-input>
+    // <span.input-suffix>т/%/₴</span></div>. Tapping the suffix or wrapper padding
+    // (NOT the raw input) fell through to blur() → keyboard dismissed → next focus
+    // re-showed it → visible grey keyboard flash between/within fields. Adding
+    // .input-wrapper + .input-suffix keeps the keyboard up. (Was the real flicker.)
+    if (target.closest('input, textarea, .form-input, .form-select, .input-wrapper, .input-suffix')) return;
     // Tap on a <label> that wraps an input/textarea — that's a
     // focus-proxy, treat as tap-on-input not tap-outside.
     // (rate-cell pattern: <label><span/><input style="width:0"/></label>)
